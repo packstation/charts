@@ -109,7 +109,7 @@ The token works once and for one hour. The worker then has a certificate on its 
 
 **Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`. This is not tested yet.
 
-**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`.
+**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`. If the signatures are older than yesterday, ClamAV waits up to 3 minutes for new ones before it starts.
 
 **After `helm uninstall`,** register the worker again: its certificate is deleted.
 
