@@ -1,0 +1,10 @@
+# packaged charts
+*.tgz
+/dist/
+
+# secrets never belong in Git
+*.env
+*.key
+*.pem
+
+/.local/
