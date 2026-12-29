@@ -11,7 +11,7 @@ IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} WORKER=${WORKER:-yes} C=packstation-te
 NODE=docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 BUSYBOX=docker.io/library/busybox:1.37
 [ "$ENGINE" = docker ] || export KIND_EXPERIMENTAL_PROVIDER=$ENGINE
-t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0
+t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0 forward=
 trap '[ -n "${KEEP:-}" ] || kind delete cluster -q --name $C; rm -rf "${t:?}"' EXIT
 trap 'exit 1' INT TERM
 k() { kubectl -n packstation "$@"; }
@@ -36,6 +36,9 @@ volume() { # claim, command: runs it as root on a volume
 ca() { volume packstation-keys 'sha256sum /v/ca.pem | cut -c1-64'; }
 says() { # container, text: waits until the log of the pod contains the text
   for _ in $(seq 40); do k logs -l app.kubernetes.io/instance=packstation -c "$1" --tail 20 2>/dev/null | tee "$t/log" | grep -q -- "$2" && return; sleep 1.5; done; cat "$t/log"; return 1; }
+forwards() { # connects port 18443 with the pod that runs now. It waits for the end of the last connection, which has the port.
+  [ -z "$forward" ] || { kill "$forward"; wait "$forward"; } 2>/dev/null
+  k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5; }
 certificate() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=$1" -addext subjectAltName=DNS:localhost -keyout "$t/tls.key" -out "$t/tls.crt" 2>/dev/null
   k create secret tls packstation-tls --cert "$t/tls.crt" --key "$t/tls.key" --dry-run=client -o yaml | k apply -f - >/dev/null; }
 
@@ -64,7 +67,7 @@ check "the database starts" k rollout status deployment/postgres --timeout 180s
 check "helm install" install install
 check "Packstation is ready" ready
 check "the first admin" k exec deployment/packstation -- packstation init --admin-user ada
-k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2
+forwards
 check "the setup page through port-forward" curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/setup
 first=$(ca); echo "CA: ${first:0:12}"
 
@@ -101,7 +104,7 @@ k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check 
 
 say "certificate and settings"
 certificate second
-served() { kill $forward 2>/dev/null; k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5; openssl s_client -connect localhost:18443 </dev/null 2>/dev/null | grep -q 'CN *= *second'; }
+served() { forwards; openssl s_client -connect localhost:18443 </dev/null 2>/dev/null | grep -q 'CN *= *second'; }
 renewed() { for _ in $(seq 50); do served && return; done; return 1; }
 check "a renewed certificate is used" renewed
 [ "$(k get pod -l app.kubernetes.io/instance=packstation -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')" = 0 ] && ok "without a restart" || bad "without a restart"
@@ -135,7 +138,8 @@ INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'te
 INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) SELECT 'usr_test', '{}', ARRAY[id] FROM users WHERE issuer = 'local';
 INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_test');
 INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"
-  kill $forward 2>/dev/null; k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5
+  reachable() { for _ in $(seq 10); do forwards; curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/readyz && return; done; return 1; }
+  check "the pages after the upgrade" reachable
   api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
   scanned() { # name, content, result
     local id all; id=$(api POST "" -H 'Content-Type: application/json' -d "{\"filename\": \"$1\"}" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
