@@ -17,10 +17,11 @@ metadata:
 data:
   clamd.conf: |
     {{- $conf := required "files/clamd.conf is missing" (.Files.Get "files/clamd.conf") }}
-    {{- $conf = regexReplaceAll "(?m)^MaxThreads .*$" $conf (printf "MaxThreads %s" (include "worker.threads" .)) }}
     {{- regexReplaceAll "(?m)^MaxScanTime .*$" $conf (printf "MaxScanTime %d" (mul 60000 (include "worker.scanMinutes" .))) | nindent 4 }}
-  freshclam.conf: |
-    {{- .Files.Get "files/freshclam.conf" | nindent 4 }}
+  {{- range list "freshclam.conf" "clamav.sh" "signatures.sh" }}
+  {{ . }}: |
+    {{- required (printf "files/%s is missing" .) ($.Files.Get (printf "files/%s" .)) | nindent 4 }}
+  {{- end }}
 binaryData: # exactly as they are
   packstation.ldb: {{ .Files.Get "files/packstation.ldb" | b64enc }}
   packstation.yar: {{ .Files.Get "files/packstation.yar" | b64enc }}

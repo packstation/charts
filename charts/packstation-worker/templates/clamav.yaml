@@ -16,7 +16,7 @@ spec:
     metadata:
       labels: {{- include "worker.labels" (list . "clamav") | nindent 8 }}
       annotations:
-        checksum/config: {{ print (.Files.Get "files/clamd.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") (include "worker.threads" .) .Values.clamav.maxScanTime | sha256sum }}
+        checksum/config: {{ print (.Files.Get "files/clamav.sh") (.Files.Get "files/clamd.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") .Values.clamav.maxScanTime | sha256sum }}
     spec:
       {{- include "worker.pod" . | nindent 6 }}
       enableServiceLinks: false
@@ -40,21 +40,12 @@ spec:
         - name: clamd
           image: {{ include "worker.clamavImage" . | quote }}
           imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
-          # After a crash, old files are left. When the disk is full, ClamAV can call an archive clean that it could not unpack.
-          # The other pod copies the rules of Packstation and updates the signatures. The first policy does not accept old ones, so
-          # wait until they are from today or yesterday. After 3 minutes, start anyway: there may be no internet.
-          command:
-            - sh
-            - -c
-            - |
-              rm -rf /var/log/clamav/*
-              until grep -qsx {{ include "worker.rules" . }} /var/lib/clamav/ready; do sleep 1; done
-              recent() { head -qc 22 /var/lib/clamav/daily.c?d | grep -q -e "$(date '+%d %b %Y')" -e "$(date -d "@$(($(date +%s) - 86400))" '+%d %b %Y')"; }
-              for _ in $(seq 90); do recent && break; sleep 2; done
-              exec clamd --config-file=/etc/clamav/clamd.conf
+          # It waits for the other pod to copy the rules of Packstation and to download new signatures.
+          command: [sh, /etc/clamav/clamav.sh]
           env:
             - {name: TMPDIR, value: /var/log/clamav}
             - {name: TZ, value: UTC}
+            - {name: PACKSTATION_WORKER_PARALLEL, value: "{{ $parallel }}"}
           ports: [{containerPort: 3310}]
           readinessProbe: {tcpSocket: {port: 3310}, periodSeconds: 5}
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
@@ -67,7 +58,9 @@ spec:
             limits: {memory: {{ index (dict "1" "4Gi" "2" "5Gi" "3" "6Gi" "4" "7Gi" "5" "9Gi" "6" "10Gi" "7" "11Gi" "8" "12Gi") (toString $parallel) }}}
             {{- end }}
           volumeMounts:
-            - {name: config, mountPath: /etc/clamav/clamd.conf, subPath: clamd.conf, readOnly: true}
+            {{- range list "clamav.sh" "clamd.conf" "packstation.ldb" "packstation.yar" }}
+            - {name: config, mountPath: /etc/clamav/{{ . }}, subPath: {{ . }}, readOnly: true}
+            {{- end }}
             - {name: signatures, mountPath: /var/lib/clamav, readOnly: true}
             - {name: scanning, mountPath: /var/log/clamav} # the files while they are scanned
       volumes:
@@ -93,7 +86,7 @@ spec:
     metadata:
       labels: {{- include "worker.labels" (list . "signatures") | nindent 8 }}
       annotations:
-        checksum/config: {{ print (.Files.Get "files/freshclam.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") | sha256sum }}
+        checksum/config: {{ print (.Files.Get "files/signatures.sh") (.Files.Get "files/freshclam.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") | sha256sum }}
     spec:
       {{- include "worker.pod" . | nindent 6 }}
       enableServiceLinks: false
@@ -113,28 +106,69 @@ spec:
             - sh
             - -ec
             - |
-              ls /signatures/*.c[lv]d >/dev/null 2>&1 || cp /var/lib/clamav/*.c[lv]d /signatures/
-              cp /etc/clamav/rules/packstation.* /signatures/
-              echo {{ include "worker.rules" . }} > /signatures/ready
+              rm -f /signatures/*.new
+              for file in /var/lib/clamav/*.c[lv]d; do
+                name=${file##*/}
+                ls "/signatures/${name%.*}".c[lv]d >/dev/null 2>&1 && continue
+                cp "$file" "/signatures/$name.new"
+                mv "/signatures/$name.new" "/signatures/$name"
+              done
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
           volumeMounts:
-            - {name: rules, mountPath: /etc/clamav/rules, readOnly: true}
             - {name: signatures, mountPath: /signatures}
       containers:
         - name: freshclam
           image: {{ include "worker.clamavImage" . | quote }}
           imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
-          command: [freshclam, --daemon, --foreground, --stdout, --config-file=/etc/clamav/freshclam.conf]
+          command: [sh, /etc/clamav/signatures.sh]
+          {{- if or .Values.clamav.mirror .Values.httpsProxy .Values.secrets.proxy }}
+          env:
+            {{- with .Values.clamav.mirror }}
+            - {name: CLAMAV_MIRROR, value: {{ . | quote }}}
+            {{- end }}
+            {{- with .Values.httpsProxy }}
+            - {name: HTTPS_PROXY, value: {{ . | quote }}}
+            - {name: HTTP_PROXY, value: {{ . | quote }}} # for a mirror without TLS
+            {{- end }}
+            {{- if .Values.secrets.proxy }}
+            - {name: HTTPS_PROXY_FILE, value: /run/secrets/proxy/proxy}
+            {{- end }}
+          {{- end }}
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
           resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 2Gi}}
           volumeMounts:
-            - {name: config, mountPath: /etc/clamav/freshclam.conf, subPath: freshclam.conf, readOnly: true}
+            {{- range list "signatures.sh" "freshclam.conf" "packstation.ldb" "packstation.yar" }}
+            - {name: config, mountPath: /etc/clamav/{{ . }}, subPath: {{ . }}, readOnly: true}
+            {{- end }}
+            {{- if .Values.secrets.proxy }}
+            - {name: proxy, mountPath: /run/secrets/proxy, readOnly: true}
+            {{- end }}
+            {{- if .Values.trustedCAs }}
+            - {name: ca, mountPath: /etc/packstation/ca, readOnly: true}
+            {{- end }}
+            - {name: tmp, mountPath: /tmp}
             - {name: signatures, mountPath: /var/lib/clamav}
       volumes:
         - name: config
-          configMap: {name: {{ $name }}-clamav, items: [{key: freshclam.conf, path: freshclam.conf}]}
-        - name: rules
-          configMap: {name: {{ $name }}-clamav, items: [{key: packstation.ldb, path: packstation.ldb}, {key: packstation.yar, path: packstation.yar}]}
+          configMap: {name: {{ $name }}-clamav}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 10Mi} # the proxy and the CAs
+        {{- with .Values.secrets.proxy }}
+        - name: proxy
+          secret: {secretName: {{ . }}, items: [{key: proxy, path: proxy}]}
+        {{- end }}
+        {{- with .Values.trustedCAs }}
+        - name: ca
+          projected:
+            sources:
+              {{- range $i, $ca := . }}
+              {{- if $ca.secret }}
+              - secret: {name: {{ $ca.secret }}, items: [{key: {{ $ca.key | default "ca.crt" }}, path: {{ $i }}.crt}]}
+              {{- else }}
+              - configMap: {name: {{ $ca.configMap }}, items: [{key: {{ $ca.key | default "ca.crt" }}, path: {{ $i }}.crt}]}
+              {{- end }}
+              {{- end }}
+        {{- end }}
         - name: signatures
           persistentVolumeClaim: {claimName: {{ $name }}-signatures}

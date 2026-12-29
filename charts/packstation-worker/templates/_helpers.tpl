@@ -56,14 +56,9 @@ tolerations: {{- toYaml . | nindent 2 }}
 {{ int (.Values.config.worker.parallel | default 2) }}
 {{- end }}
 
-{{- /* It must be higher than parallel: a scan goes on when the worker is restarted. */ -}}
+{{- /* MaxThreads, as clamav.sh sets it */ -}}
 {{- define "worker.threads" -}}
 {{ max 4 (add 1 (include "worker.parallel" . | int)) }}
-{{- end }}
-
-{{- /* Stands for the rules of Packstation. ClamAV waits until exactly these are on the volume, also after an update. */ -}}
-{{- define "worker.rules" -}}
-{{ print (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") | sha256sum }}
 {{- end }}
 
 {{- /* The variable in which Kubernetes puts the address of a Service: list $ "gate". The pods that use it need no name server. */ -}}
@@ -98,6 +93,8 @@ $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | re
 {{- if not (regexMatch "^https://[^/]+/?$" .Values.config.worker.url) }}{{ fail "config.worker.url must look like https://packstation-internal.packstation.svc:9443" }}{{ end -}}
 {{- if not .Values.secrets.joinToken }}{{ fail "secrets.joinToken is missing: the name of a Secret with the key join-token." }}{{ end -}}
 {{- with .Values.clamav.image }}{{ if not (or .tag .digest) }}{{ fail "clamav.image needs a tag or a digest." }}{{ end }}{{ end -}}
+{{- if contains "@" .Values.httpsProxy }}{{ fail "httpsProxy cannot contain a password. Use secrets.proxy." }}{{ end -}}
+{{- if and .Values.httpsProxy .Values.secrets.proxy }}{{ fail "Set httpsProxy or secrets.proxy, not both." }}{{ end -}}
 {{- $parallel := include "worker.parallel" . | int -}}
 {{- if or (lt $parallel 1) (gt $parallel 8) }}{{ fail "config.worker.parallel must be from 1 to 8." }}{{ end -}}
 {{- end }}

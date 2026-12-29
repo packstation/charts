@@ -109,7 +109,7 @@ The token works once and for one hour. The worker then has a certificate on its 
 
 **Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`. This is not tested yet.
 
-**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`. If the signatures are older than yesterday, ClamAV waits up to 3 minutes for new ones before it starts.
+**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`. For a mirror or a proxy, see [Network without internet](#network-without-internet). If the signatures are older than yesterday, ClamAV waits up to 3 minutes for new ones before it starts.
 
 **After `helm uninstall`,** register the worker again: its certificate is deleted.
 
@@ -261,6 +261,39 @@ trustedCAs:
 The chart uses only this key. The public CAs stay trusted. For the database, also add `sslrootcert=/etc/packstation/ca/company-ca/ca.crt` to both URLs.
 
 Packstation reads the certificates only at the start. After a change in the Secret or ConfigMap, restart it with `kubectl rollout restart deployment/packstation`.
+
+### Network without internet
+
+**Images:** copy them into your registry, and set `image.repository`, `clamav.image.repository` and `imagePullSecrets`.
+
+**Signatures:** ClamAV needs new signatures every day. In the values of the worker, set a mirror, a proxy, or both. With both, the connection to the mirror uses the proxy. This example has a proxy with a password and a mirror with a certificate from an internal CA:
+
+```yaml
+clamav:
+  mirror: https://mirror.example.org/clamav
+
+secrets:
+  proxy: packstation-proxy
+
+trustedCAs:
+  - configMap: company-ca
+
+networkPolicy:
+  signatures:
+    - ports: [{port: 3128}] # the port of the proxy, or of the mirror if there is no proxy
+```
+
+- The mirror needs the current `main.cvd`, `daily.cvd` and `bytecode.cvd`, see [Signatures](https://packstation.github.io/packstation/closed-networks#signatures).
+- If the proxy needs no password, set `httpsProxy: http://proxy.example.org:3128` instead of `secrets.proxy`.
+- With a password, create the Secret. Paste the URL, for example `http://user:password@proxy.example.org:3128`, press Enter and then Ctrl+D. Write special characters in the password as in a URL, for example `%23` for `#`:
+
+    ```bash
+    kubectl -n packstation-worker create secret generic packstation-proxy --from-file=proxy=/dev/stdin
+    ```
+
+Check the log with `kubectl -n packstation-worker logs deployment/packstation-worker-signatures`. After `the download failed`, it tries again every 5 minutes. After a change in the Secret or the CA, restart it with `kubectl -n packstation-worker rollout restart deployment/packstation-worker-signatures`.
+
+**Sign-in:** if Packstation can reach the identity provider only through a proxy, set `httpsProxy` or `secrets.proxy` in the values of Packstation in the same way, and add the port of the proxy to `networkPolicy.egress`. List the hosts to connect to directly in `noProxy`.
 
 ### S3
 
