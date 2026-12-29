@@ -278,7 +278,7 @@ secrets:
 
 ### Backup
 
-Back up the database first, then both stores, the volume `packstation-keys` and the value of `packstation-local-key`. The volume contains the CA for workers, which Packstation creates at the first start. To copy the volumes with `kubectl`, use the pod in [volumes.yaml](examples/volumes.yaml).
+Back up the database first, then both stores and the volume `packstation-keys`. It contains the CA for workers, which Packstation creates at the first start. Keep the value of `packstation-local-key` in another place than the database: together they contain the second factor of every local user. To copy the volumes with `kubectl`, use the pod in [volumes.yaml](examples/volumes.yaml).
 
 | What happened | What to do |
 |---|---|
@@ -308,7 +308,7 @@ kubectl logs job/packstation-command
 helm upgrade packstation charts/packstation -f values.yaml
 ```
 
-The last line starts Packstation again. Always use `-f values.yaml`: without it, Helm keeps `command` and runs it again. Don't run `init` like this, because the setup code would be in the log.
+The last line starts Packstation again. Always use `-f values.yaml`: without it, Helm keeps `command` and runs it again. If a command can take longer than 5 minutes, add `--timeout 30m`, or Helm fails while the Job goes on. Don't run `init` like this, because the setup code would be in the log.
 
 ### Update and uninstall
 
