@@ -4,7 +4,7 @@ Helm charts for [Packstation](https://github.com/packstation/packstation), a sec
 
 | Chart | Installs |
 |---|---|
-| [packstation](charts/packstation) | The main instance, once |
+| [packstation](charts/packstation) | The Central Packstation, once |
 | `packstation-worker` | Planned: a worker with ClamAV, once for each worker |
 
 > [!NOTE]
@@ -16,15 +16,10 @@ You need a cluster with Kubernetes 1.25 or newer and a default storage class, `k
 
 NetworkPolicies protect Packstation and its database. They only work if the network plugin of your cluster supports them.
 
-1. **Build the image**, because none is published yet. Run this in a copy of the main repository, and make it available in your cluster. With kind:
+> [!NOTE]
+> No image is published yet. Until then, [build it yourself](#build-the-image) first.
 
-    ```bash
-    podman build -t localhost/packstation:trial .
-    podman save localhost/packstation:trial -o packstation.tar
-    kind load image-archive packstation.tar
-    ```
-
-2. **Create the namespace and the passwords:**
+1. **Create the namespace and the passwords:**
 
     ```bash
     kubectl create namespace packstation
@@ -39,7 +34,7 @@ NetworkPolicies protect Packstation and its database. They only work if the netw
     kubectl create secret generic packstation-local-key --from-literal=local-key="$(openssl rand -base64 32)"
     ```
 
-3. **Create a certificate** for `localhost`. Your browser will warn you about it:
+2. **Create a certificate** for `localhost`. Your browser will warn you about it:
 
     ```bash
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
@@ -48,28 +43,27 @@ NetworkPolicies protect Packstation and its database. They only work if the netw
     rm tls.key tls.crt
     ```
 
-4. **Start a database.** It is for a trial only: it has no backups and no encryption.
+3. **Start a database.** It is for a trial only: it has no backups and no encryption.
 
     ```bash
     kubectl apply -f examples/postgres.yaml
     kubectl rollout status deployment/postgres
     ```
 
-5. **Install Packstation:**
+4. **Install Packstation:**
 
     ```bash
-    helm install packstation charts/packstation -f examples/trial.yaml \
-      --set image.repository=localhost/packstation --set image.tag=trial
+    helm install packstation charts/packstation -f examples/trial.yaml
     kubectl rollout status deployment/packstation
     ```
 
-6. **Create the first admin.** The command prints a setup code:
+5. **Create the first admin.** The command prints a setup code:
 
     ```bash
     kubectl exec deployment/packstation -- packstation init --admin-user ada
     ```
 
-7. **Open Packstation:**
+6. **Open Packstation:**
 
     ```bash
     kubectl port-forward service/packstation 8443:443
@@ -78,6 +72,18 @@ NetworkPolicies protect Packstation and its database. They only work if the netw
     At `https://localhost:8443/setup`, use the setup code to choose a password and connect an authenticator app.
 
 You can now upload files. They wait for a scan until you add a worker.
+
+### Build the image
+
+Only needed until an image is published. Run this in a copy of the main repository, here for a cluster with kind:
+
+```bash
+podman build -t localhost/packstation:trial .
+podman save localhost/packstation:trial -o packstation.tar
+kind load image-archive packstation.tar
+```
+
+Then add `--set image.repository=localhost/packstation --set image.tag=trial` to `helm install`.
 
 ## Settings
 
@@ -265,7 +271,7 @@ kubectl scale deployment/packstation --replicas 1
 
 ### Update and uninstall
 
-`helm upgrade` updates the tables before Packstation starts. Update the main instance first, then the workers.
+`helm upgrade` updates the tables before Packstation starts. Update the Central Packstation first, then the workers.
 
 `helm uninstall` keeps the volumes, and an installation with the same name uses them again. If you delete the namespace, the volumes are deleted too. To delete only the files and the CA for good:
 

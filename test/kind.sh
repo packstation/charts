@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm, openssl and the image.
+# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm and openssl.
 #
-#   IMAGE=localhost/packstation:trial test/kind.sh      ENGINE=docker for Docker, KEEP=1 keeps the cluster
+#   test/kind.sh                                        with the published image of the chart
+#   IMAGE=localhost/packstation:trial test/kind.sh      with a local image
+#
+# ENGINE=docker for Docker, KEEP=1 keeps the cluster
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
-IMAGE=${IMAGE:?} ENGINE=${ENGINE:-podman} C=packstation-test
+IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} C=packstation-test
 NODE=docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 BUSYBOX=docker.io/library/busybox:1.37
 [ "$ENGINE" = docker ] || export KIND_EXPERIMENTAL_PROVIDER=$ENGINE
@@ -21,7 +24,7 @@ ready() { k rollout status deployment/packstation --timeout "${1:-90s}"; }
 gone() { k wait --for=delete pod -l app.kubernetes.io/instance=packstation --timeout 90s; }
 stop() { k scale deployment/packstation --replicas 0 && gone; }
 start() { k scale deployment/packstation --replicas 1 && ready "$@"; }
-install() { helm "$1" packstation charts/packstation -n packstation -f examples/trial.yaml --set storage.className=test --set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}" "${@:2}"; }
+install() { helm "$1" packstation charts/packstation -n packstation -f examples/trial.yaml --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} "${@:2}"; }
 opens() { # name, namespace, labels, host, port: whether a pod reaches it
   kubectl -n "$2" run "$1" --rm -i --quiet --restart Never --image $BUSYBOX --labels "$3" --command -- timeout 20 nc -z -w 4 "$4" "$5" </dev/null; }
 volume() { # claim, command: runs it as root on a volume
@@ -34,10 +37,9 @@ certificate() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256
 
 say "cluster"
 kind create cluster -q --name $C --image $NODE --wait 120s || exit
-for i in "$IMAGE" "$BUSYBOX"; do
-  $ENGINE image inspect "$i" >/dev/null 2>&1 || $ENGINE pull -q "$i" >/dev/null || exit
-  $ENGINE save "$i" -o "$t/$(basename "${i%:*}").tar" && kind load image-archive "$t/$(basename "${i%:*}").tar" --name $C || exit
-done
+if [ -n "$IMAGE" ]; then
+  $ENGINE save "$IMAGE" -o "$t/image.tar" && kind load image-archive "$t/image.tar" --name $C || exit
+fi
 # The volumes that kind makes by default ignore fsGroup. These do not.
 kubectl apply -f - >/dev/null <<'Y'
 apiVersion: storage.k8s.io/v1
@@ -64,8 +66,8 @@ first=$(ca); echo "CA: ${first:0:12}"
 
 say "NetworkPolicies"
 check "another namespace reaches the pages" opens web other a=b packstation.packstation 443
-refused "another namespace does not reach the port for workers" opens w1 other a=b packstation-workers.packstation 9443
-check "the namespace of the workers does" opens w2 packstation-worker a=b packstation-workers.packstation 9443
+refused "another namespace does not reach the port for workers" opens w1 other a=b packstation-internal.packstation 9443
+check "the namespace of the workers does" opens w2 packstation-worker a=b packstation-internal.packstation 9443
 refused "another pod does not reach the database" opens d1 packstation a=b postgres 5432
 check "a pod with the label of Packstation does" opens d2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command postgres 5432
 api=$(kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}')

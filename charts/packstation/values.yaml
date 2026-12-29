@@ -39,8 +39,8 @@ ingress:
   annotations: {}
   tlsSecret: ""
 
-# Workers connect to port 9443, which has a Service of its own. It is closed until you allow them here.
-workers:
+# The internal port 9443 is for workers. It has a Service of its own, and is closed until you allow them here.
+internal:
   namespaces: [] # in this cluster
   networks: [] # in other clusters, for example 10.20.0.0/16
   service:
@@ -77,7 +77,7 @@ networkPolicy:
 
 image:
   repository: ghcr.io/packstation/packstation
-  tag: "" # Empty: the version of the chart
+  tag: "" # Empty: the version of Packstation that belongs to the chart
   digest: "" # sha256:..., used instead of the tag
   pullPolicy: IfNotPresent
 imagePullSecrets: []

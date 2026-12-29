@@ -15,20 +15,20 @@ spec:
   ports:
     - {name: {{ ternary "https" "http" (not (empty .Values.tls.secret)) }}, port: {{ ternary 443 80 (not (empty .Values.tls.secret)) }}, targetPort: web}
 ---
-# Separate from the Service above, so that a load balancer for users never opens the port for workers.
+# Separate from the Service above, so that a load balancer for users never opens the internal port.
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "packstation.name" . }}-workers
+  name: {{ include "packstation.name" . }}-internal
   labels: {{- include "packstation.labels" . | nindent 4 }}
-  {{- with .Values.workers.service.annotations }}
+  {{- with .Values.internal.service.annotations }}
   annotations: {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ .Values.workers.service.type }}
-  {{- if and .Values.workers.service.externalTrafficPolicy (ne .Values.workers.service.type "ClusterIP") }}
-  externalTrafficPolicy: {{ .Values.workers.service.externalTrafficPolicy }}
+  type: {{ .Values.internal.service.type }}
+  {{- if and .Values.internal.service.externalTrafficPolicy (ne .Values.internal.service.type "ClusterIP") }}
+  externalTrafficPolicy: {{ .Values.internal.service.externalTrafficPolicy }}
   {{- end }}
   selector: {{- include "packstation.selector" . | nindent 4 }}
   ports:
-    - {name: workers, port: 9443, targetPort: workers}
+    - {name: internal, port: 9443, targetPort: internal}

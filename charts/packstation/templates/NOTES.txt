@@ -19,8 +19,8 @@
 {{ else }}
 3. Open {{ $url }}
 {{ end }}
-{{- if or .Values.workers.namespaces .Values.workers.networks }}
-Workers connect to https://{{ $name }}-workers.{{ .Release.Namespace }}.svc:9443
+{{- if or .Values.internal.namespaces .Values.internal.networks }}
+Workers connect to https://{{ $name }}-internal.{{ .Release.Namespace }}.svc:9443
 {{- else }}
-To add workers, allow their namespace: --set 'workers.namespaces={packstation-worker}'
+To add workers, allow their namespace: --set 'internal.namespaces={packstation-worker}'
 {{- end }}

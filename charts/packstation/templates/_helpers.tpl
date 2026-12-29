@@ -37,7 +37,7 @@ capabilities: {drop: [ALL]}
 {{- $set := dict
   "listen" "The chart sets it."
   "tls" "Use tls.secret."
-  "internal" "The chart sets it. Use workers.namespaces or workers.networks to open the port."
+  "internal" "The chart sets it. Use internal.namespaces or internal.networks to open the port."
   "keysDir" "The chart sets it. Use storage.keys."
   "metrics" "Use metrics.enabled."
   "worker" "Install the chart packstation-worker for each worker."

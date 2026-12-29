@@ -52,7 +52,7 @@ spec:
           env: {{- include "packstation.env" . | nindent 12 }}
           ports:
             - {name: web, containerPort: 8443}
-            - {name: workers, containerPort: 9443}
+            - {name: internal, containerPort: 9443}
             {{- if .Values.metrics.enabled }}
             - {name: metrics, containerPort: 9090}
             {{- end }}

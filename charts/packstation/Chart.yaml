@@ -1,6 +1,6 @@
 apiVersion: v2
 name: packstation
-description: The main instance of Packstation, a secure file gateway
+description: The Central Packstation, a secure file gateway
 type: application
 version: 0.1.0
 appVersion: 0.1.0

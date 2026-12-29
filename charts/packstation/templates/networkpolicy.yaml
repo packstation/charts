@@ -15,13 +15,13 @@ spec:
       {{- with .Values.networkPolicy.from }}
       from: {{- toYaml . | nindent 8 }}
       {{- end }}
-    {{- if or .Values.workers.namespaces .Values.workers.networks }}
-    - ports: [{port: workers}]
+    {{- if or .Values.internal.namespaces .Values.internal.networks }}
+    - ports: [{port: internal}]
       from:
-        {{- range .Values.workers.namespaces }}
+        {{- range .Values.internal.namespaces }}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
         {{- end }}
-        {{- range .Values.workers.networks }}
+        {{- range .Values.internal.networks }}
         - ipBlock: {cidr: {{ . | quote }}}
         {{- end }}
     {{- end }}
