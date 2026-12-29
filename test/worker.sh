@@ -84,7 +84,7 @@ check "helm install" helm install packstation-worker charts/packstation-worker -
   --set secrets.proxy=proxy --set 'trustedCAs[0].configMap=company-ca' --set clamav.mirror=https://mirror.other.svc:8443 --set 'networkPolicy.signatures[0].ports[0].port=3128' --set 'clamav.resources.requests.cpu=1m'
 loads() { for _ in $(seq 60); do o logs mirror | grep -q 'mirror 200 /daily.cvd\|mirror 304 /daily.cvd' && return; sleep 2; done; kubectl -n closed get pods; kubectl -n closed logs deployment/packstation-worker-signatures --tail 20; return 1; }
 check "the mirror gets a request for the signatures" loads; o logs mirror | sort | uniq -c
-o logs mirror | grep -q 'proxy ok mirror.other.svc:8443' && ok "it came through the proxy, with the password" || bad "it came through the proxy, with the password"
+[ -n "$(o logs mirror | grep 'proxy ok mirror.other.svc:8443')" ] && ok "it came through the proxy, with the password" || bad "it came through the proxy, with the password"
 updated() { for _ in $(seq 30); do kubectl -n closed logs deployment/packstation-worker-signatures | grep -q 'daily.cvd database is up-to-date\|daily.cvd updated' && return; sleep 2; done; kubectl -n closed logs deployment/packstation-worker-signatures --tail 20; return 1; }
 check "freshclam accepts the signatures" updated
 kubectl delete namespace closed >/dev/null; o delete pod mirror >/dev/null

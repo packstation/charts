@@ -37,7 +37,6 @@ spec:
             - {name: PACKSTATION_CONFIG, value: /etc/packstation/packstation.yaml}
             - {name: PACKSTATION_WORKER_URL, value: "https://{{ include "worker.address" (list . "gate") }}:9443"}
             - {name: PACKSTATION_WORKER_CLAMAV, value: "tcp://{{ include "worker.address" (list . "clamav") }}:3310"}
-            - {name: PACKSTATION_WORKER_MAX_SCAN_TIME, value: "{{ add 1 (include "worker.scanMinutes" .) }}m"} # ClamAV ends a scan first
             - {name: PACKSTATION_WORKER_DIR, value: /var/lib/packstation/worker}
             - {name: PACKSTATION_WORKER_JOIN_TOKEN_FILE, value: /run/secrets/join-token/join-token}
             {{- if .Values.metrics.enabled }}
@@ -47,7 +46,7 @@ spec:
           ports: [{name: metrics, containerPort: 9090}]
           {{- end }}
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - {name: config, mountPath: /etc/packstation/packstation.yaml, subPath: packstation.yaml, readOnly: true}
             - {name: join-token, mountPath: /run/secrets/join-token, readOnly: true}

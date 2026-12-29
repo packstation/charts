@@ -20,12 +20,17 @@ To start Packstation, run helm upgrade with your values and without "command".
 {{- if $local }}
    Use the setup code at {{ $url }}/setup.
 {{- end }}
-{{ if not (or .Values.ingress.enabled (ne .Values.service.type "ClusterIP")) }}
-3. Packstation has no address outside the cluster. For a trial with the address https://localhost:8443:
+{{ $outside := or .Values.ingress.enabled (ne .Values.service.type "ClusterIP") }}
+{{- $port := ternary 443 80 (not (empty .Values.tls.secret)) }}
+{{- if and (not $outside) (hasPrefix "https://localhost:8443" $url) }}
+3. Make {{ $url }} work on this computer:
 
-   kubectl -n {{ .Release.Namespace }} port-forward service/{{ $name }} 8443:{{ ternary 443 80 (not (empty .Values.tls.secret)) }}
+   kubectl -n {{ .Release.Namespace }} port-forward service/{{ $name }} 8443:{{ $port }}
 {{ else }}
 3. Open {{ $url }}
+{{- if not $outside }}
+   This address has to lead to port {{ $port }} of the Service {{ $name }}. The chart does not set this up.
+{{- end }}
 {{ end }}
 {{- end }}
 {{- if or .Values.internal.namespaces .Values.internal.networks }}

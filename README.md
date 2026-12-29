@@ -96,7 +96,7 @@ A worker scans the files. It has a namespace of its own, because it processes fi
       --set secrets.joinToken=packstation-join-token
     ```
 
-4. **Check the log.** After about a minute, it contains `the scanner works`:
+4. **Check the log.** While ClamAV starts, it contains the error `the scanner does not work`. After one to two minutes, it contains `the scanner works`:
 
     ```bash
     kubectl -n packstation-worker logs -f deployment/packstation-worker
@@ -181,7 +181,7 @@ Use a PostgreSQL with backups. Create the two users as in [Getting started](http
 
 ### Other ports
 
-Packstation can only connect to the ports 5432 and 443. If your database, identity provider or S3 server uses another port, add it to `networkPolicy.egress`. The list replaces the default one:
+Packstation can only connect to the ports 5432 and 443. If your database, identity provider or S3 server uses another port, add it to `networkPolicy.egress`. For a server in the same cluster, use the port of its pod, not the one of its Service. The list replaces the default one:
 
 ```yaml
 networkPolicy:
