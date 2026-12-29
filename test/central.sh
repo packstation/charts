@@ -21,7 +21,8 @@ refused "Packstation does not" opens e2 packstation app.kubernetes.io/name=packs
 
 say "restart and rights of the volumes"
 k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check "ready after a restart" ready
-k patch deployment packstation -p '{"spec":{"template":{"spec":{"securityContext":{"fsGroupChangePolicy":"Always"}}}}}' >/dev/null
+# Kubernetes sets the rights of such a volume only while no other pod has it.
+stop >/dev/null; k patch deployment packstation -p '{"spec":{"replicas":1,"template":{"spec":{"securityContext":{"fsGroupChangePolicy":"Always"}}}}}' >/dev/null
 check "with fsGroupChangePolicy Always, the CA is refused with its path (control)" says ca 'ca.pem: other users can read'
 k rollout undo deployment/packstation >/dev/null; stop >/dev/null
 volume packstation-keys 'chown 0:0 /v; chmod 755 /v; chmod 644 /v/ca.pem'; volume packstation-quarantine 'chown 0:0 /v; chmod -R go+rX /v'
