@@ -16,7 +16,7 @@ spec:
     metadata:
       labels: {{- include "worker.labels" (list . "clamav") | nindent 8 }}
       annotations:
-        checksum/config: {{ print (.Files.Get "files/clamd.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") (include "worker.threads" .) | sha256sum }}
+        checksum/config: {{ print (.Files.Get "files/clamd.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") (include "worker.threads" .) .Values.clamav.maxScanTime | sha256sum }}
     spec:
       {{- include "worker.pod" . | nindent 6 }}
       enableServiceLinks: false
@@ -38,7 +38,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: clamd
-          image: {{ .Values.clamav.image | quote }}
+          image: {{ include "worker.clamavImage" . | quote }}
+          imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
           # After a crash, old files are left. When the disk is full, ClamAV can call an archive clean that it could not unpack.
           # The other pod copies the rules of Packstation and updates the signatures. The first policy does not accept old ones, so
           # wait until they are from today or yesterday. After 3 minutes, start anyway: there may be no internet.
@@ -106,7 +107,8 @@ spec:
       initContainers:
         # A new volume gets the signatures of the image, so that ClamAV can also start without the internet.
         - name: copy
-          image: {{ .Values.clamav.image | quote }}
+          image: {{ include "worker.clamavImage" . | quote }}
+          imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
           command:
             - sh
             - -ec
@@ -121,7 +123,8 @@ spec:
             - {name: signatures, mountPath: /signatures}
       containers:
         - name: freshclam
-          image: {{ .Values.clamav.image | quote }}
+          image: {{ include "worker.clamavImage" . | quote }}
+          imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
           command: [freshclam, --daemon, --foreground, --stdout, --config-file=/etc/clamav/freshclam.conf]
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
           resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 2Gi}}
