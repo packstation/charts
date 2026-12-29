@@ -26,7 +26,7 @@ gone() { k wait --for=delete pod -l app.kubernetes.io/instance=packstation --tim
 stop() { k scale deployment/packstation --replicas 0 && gone; }
 start() { k scale deployment/packstation --replicas 1 && ready "$@"; }
 install() { helm "$1" packstation charts/packstation -n packstation -f examples/trial.yaml --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} "${@:2}"; }
-once() { install "$1" --set "command={$2}" && k logs job/packstation-command; } # install or upgrade, command
+once() { install "$1" --set "command={$2}" "${@:3}" && k logs job/packstation-command; } # install or upgrade, command
 ended() { # namespace, pod: waits for its end and removes it. 0: it was successful, 1: it was not, 2: it has not ended
   local phase=; for _ in $(seq 60); do phase=$(kubectl -n "$1" get pod "$2" -o jsonpath='{.status.phase}'); case $phase in Succeeded | Failed) break ;; esac; sleep 1; done
   kubectl -n "$1" logs "$2"; kubectl -n "$1" delete pod "$2" --wait >/dev/null
@@ -77,10 +77,10 @@ Y
 for n in packstation packstation-worker other; do kubectl create namespace $n >/dev/null; done
 
 say "installation, as in the README"
-owner=$(openssl rand -hex 24) runtime=$(openssl rand -hex 24)
-k create secret generic packstation-database --from-literal=owner-password="$owner" --from-literal=password="$runtime" \
-  --from-literal=migration-url="postgres://packstation_owner:$owner@postgres/packstation?sslmode=disable" --from-literal=url="postgres://packstation:$runtime@postgres/packstation?sslmode=disable" >/dev/null
-k create secret generic packstation-local-key --from-literal=local-key="$(openssl rand -base64 32)" >/dev/null
+passwords() { local owner runtime; owner=$(openssl rand -hex 24) runtime=$(openssl rand -hex 24)
+  k create secret generic packstation-database --from-literal=owner-password="$owner" --from-literal=password="$runtime" \
+  --from-literal=migration-url="postgres://packstation_owner:$owner@postgres/packstation?sslmode=disable" --from-literal=url="postgres://packstation:$runtime@postgres/packstation?sslmode=disable" >/dev/null; }
+passwords; k create secret generic packstation-local-key --from-literal=local-key="$(openssl rand -base64 32)" >/dev/null
 certificate first; k apply -f examples/postgres.yaml >/dev/null
 check "the database starts" k rollout status deployment/postgres --timeout 180s
 check "helm install" install install
