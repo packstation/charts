@@ -40,13 +40,16 @@ spec:
         - name: clamd
           image: {{ .Values.clamav.image | quote }}
           # After a crash, old files are left. When the disk is full, ClamAV can call an archive clean that it could not unpack.
-          # The other pod copies the signatures and the rules of Packstation.
+          # The other pod copies the rules of Packstation and updates the signatures. The first policy does not accept old ones, so
+          # wait until they are from today or yesterday. After 3 minutes, start anyway: there may be no internet.
           command:
             - sh
             - -c
             - |
               rm -rf /var/log/clamav/*
               until grep -qsx {{ include "worker.rules" . }} /var/lib/clamav/ready; do sleep 1; done
+              recent() { head -qc 22 /var/lib/clamav/daily.c?d | grep -q -e "$(date '+%d %b %Y')" -e "$(date -d "@$(($(date +%s) - 86400))" '+%d %b %Y')"; }
+              for _ in $(seq 90); do recent && break; sleep 2; done
               exec clamd --config-file=/etc/clamav/clamd.conf
           env:
             - {name: TMPDIR, value: /var/log/clamav}
@@ -101,7 +104,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
       initContainers:
-        # A new volume gets the signatures of the image, so that ClamAV does not have to wait for the download.
+        # A new volume gets the signatures of the image, so that ClamAV can also start without the internet.
         - name: copy
           image: {{ .Values.clamav.image | quote }}
           command:

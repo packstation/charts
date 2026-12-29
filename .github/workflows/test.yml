@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   kind:
+    strategy:
+      fail-fast: false
+      matrix: {test: [central, worker]}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,7 +38,7 @@ jobs:
       - run: helm lint --strict charts/packstation -f examples/trial.yaml
       - run: helm lint --strict charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token
       - run: docker build --provenance=false -t localhost/packstation:trial -f packstation/Containerfile packstation
-      - run: test/kind.sh
+      - run: test/${{ matrix.test }}.sh
         env:
           IMAGE: localhost/packstation:trial
           ENGINE: docker

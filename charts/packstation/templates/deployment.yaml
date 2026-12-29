@@ -6,7 +6,7 @@ metadata:
   labels: {{- include "packstation.labels" . | nindent 4 }}
 spec:
   # Packstation supports one instance for now. Two at the same time would also share the volumes.
-  replicas: 1
+  replicas: {{ ternary 0 1 (not (empty .Values.command)) }}
   strategy: {type: Recreate}
   selector:
     matchLabels: {{- include "packstation.selector" . | nindent 6 }}

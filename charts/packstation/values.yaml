@@ -90,5 +90,5 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-# Not for an installation: one command while Packstation is stopped, see "Run a command" in the README.
+# One command to run instead of Packstation, which stays stopped until this is empty again. See "Run a command" in the README.
 command: []

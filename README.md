@@ -109,7 +109,7 @@ The token works once and for one hour. The worker then has a certificate on its 
 
 **Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`. This is not tested yet.
 
-**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`.
+**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`. If the signatures are older than yesterday, ClamAV waits up to 3 minutes for new ones before it starts.
 
 **After `helm uninstall`,** register the worker again: its certificate is deleted.
 
@@ -278,7 +278,7 @@ secrets:
 
 ### Backup
 
-Back up the database, both stores, the volume `packstation-keys` and the value of `packstation-local-key`. The volume contains the CA for workers, which Packstation creates at the first start.
+Back up the database first, then both stores, the volume `packstation-keys` and the value of `packstation-local-key`. The volume contains the CA for workers, which Packstation creates at the first start. To copy the volumes with `kubectl`, use the pod in [volumes.yaml](examples/volumes.yaml).
 
 | What happened | What to do |
 |---|---|
@@ -296,22 +296,19 @@ kubectl delete job repair-volumes
 
 The Job runs as root. If the namespace enforces the Pod Security level `restricted`, an admin has to allow root there until the Job has finished. Packstation itself runs with `restricted`.
 
-If `ca.pem` is missing but workers are registered, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, run `restored --yes` before you start Packstation. See [Restore](https://packstation.github.io/packstation/deployment#restore).
+If `ca.pem` is missing but workers are registered, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, install Packstation with `--set 'command={restored,--yes}'` first. See [Restore](https://packstation.github.io/packstation/deployment#restore).
 
 ### Run a command
 
-While Packstation runs, use `kubectl exec deployment/packstation -- packstation ...`. For a command that has to run while it is stopped, start a Job with the same settings:
+While Packstation runs, use `kubectl exec deployment/packstation -- packstation ...`. If it does not start, or must not start yet, set `command`. It runs once instead of Packstation:
 
 ```bash
-kubectl scale deployment/packstation --replicas 0
-kubectl wait --for=delete pod -l app.kubernetes.io/instance=packstation --timeout 90s
-helm get values packstation -o yaml | helm template packstation charts/packstation -f - \
-  --set-json 'command=["ca", "replace"]' -s templates/command.yaml | kubectl create -f -
-kubectl logs -f job/NAME
-kubectl scale deployment/packstation --replicas 1
+helm upgrade packstation charts/packstation -f values.yaml --set 'command={ca,replace}'
+kubectl logs job/packstation-command
+helm upgrade packstation charts/packstation -f values.yaml
 ```
 
-`kubectl create` prints the name of the Job. Don't run `init` like this: the setup code would be in the log.
+The last line starts Packstation again. Always use `-f values.yaml`: without it, Helm keeps `command` and runs it again. Don't run `init` like this, because the setup code would be in the log.
 
 ### Update and uninstall
 

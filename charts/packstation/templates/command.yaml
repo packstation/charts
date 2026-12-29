@@ -1,13 +1,15 @@
-{{- /* One command while Packstation is stopped, see "Run a command" in the README */ -}}
+{{- /* One command instead of Packstation, see "Run a command" in the README. Helm waits for it and fails if it fails. */ -}}
 {{- if .Values.command }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  generateName: {{ include "packstation.name" . }}-command-
+  name: {{ include "packstation.name" . }}-command
   labels: {{- include "packstation.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation # so that its log stays
 spec:
   backoffLimit: 0 # a second try could do it twice
-  ttlSecondsAfterFinished: 86400
   template:
     metadata:
       labels: # without the ones of the Service

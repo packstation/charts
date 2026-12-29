@@ -1,5 +1,12 @@
 {{- $name := include "packstation.name" . -}}
 {{- $url := include "packstation.config" (list . "ui" "publicUrl") -}}
+{{- if .Values.command }}
+Packstation is stopped. The output of the command:
+
+   kubectl -n {{ .Release.Namespace }} logs job/{{ $name }}-command
+
+To start Packstation, run helm upgrade with your values and without "command".
+{{- else }}
 1. Wait until Packstation is ready:
 
    kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ $name }}
@@ -19,6 +26,7 @@
 {{ else }}
 3. Open {{ $url }}
 {{ end }}
+{{- end }}
 {{- if or .Values.internal.namespaces .Values.internal.networks }}
 Workers connect to https://{{ $name }}-internal.{{ .Release.Namespace }}.svc:9443
 {{- else }}
