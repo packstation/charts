@@ -70,9 +70,9 @@ refused "another namespace does not reach the port for workers" opens w1 other a
 check "the namespace of the workers does" opens w2 packstation-worker a=b packstation-internal.packstation 9443
 refused "another pod does not reach the database" opens d1 packstation a=b postgres 5432
 check "a pod with the label of Packstation does" opens d2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command postgres 5432
-api=$(kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}')
-check "a pod without a policy reaches port 6443 of the node (control)" opens e1 packstation a=b "$api" 6443
-refused "Packstation does not" opens e2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command "$api" 6443
+# Not a port of the node: Kubernetes always allows the traffic between a pod and its own node.
+check "a pod without a policy reaches port 9153 of the name server (control)" opens e1 packstation a=b kube-dns.kube-system 9153
+refused "Packstation does not" opens e2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command kube-dns.kube-system 9153
 
 say "restart and rights of the volumes"
 k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check "ready after a restart" ready

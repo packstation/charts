@@ -24,7 +24,7 @@ spec:
             runAsUser: 0
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL], add: [CHOWN, FOWNER, DAC_OVERRIDE]}
+            capabilities: {drop: [ALL], add: [CHOWN, FOWNER, DAC_OVERRIDE, FSETID]} # without FSETID, chmod leaves out the 2 of 2770
           volumeMounts:
             - {name: keys, mountPath: /volumes/keys}
             - {name: quarantine, mountPath: /volumes/quarantine}

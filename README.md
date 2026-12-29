@@ -14,7 +14,7 @@ Helm charts for [Packstation](https://github.com/packstation/packstation), a sec
 
 You need a cluster with Kubernetes 1.25 or newer and a default storage class, `kubectl`, Helm 3.10 or newer, and `openssl`. Run the commands in a copy of this repository.
 
-NetworkPolicies protect Packstation and its database. They only work if the network plugin of your cluster supports them.
+NetworkPolicies protect Packstation and its database. They only work if the network plugin of your cluster supports them, and they never limit the traffic between a pod and its own node.
 
 > [!NOTE]
 > No image is published yet. Until then, [build it yourself](#build-the-image) first.
