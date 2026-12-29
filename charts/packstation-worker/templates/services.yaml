@@ -1,0 +1,11 @@
+{{- range $component, $port := dict "gate" 9443 "clamav" 3310 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "worker.name" $ }}-{{ $component }}
+  labels: {{- include "worker.labels" (list $ $component) | nindent 4 }}
+spec:
+  selector: {{- include "worker.selector" (list $ $component) | nindent 4 }}
+  ports: [{port: {{ $port }}}]
+{{- end }}

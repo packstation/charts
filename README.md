@@ -5,7 +5,7 @@ Helm charts for [Packstation](https://github.com/packstation/packstation), a sec
 | Chart | Installs |
 |---|---|
 | [packstation](charts/packstation) | Central Packstation, once |
-| `packstation-worker` | Planned: a worker with ClamAV, once for each worker |
+| [packstation-worker](charts/packstation-worker) | A worker with ClamAV, once for each worker |
 
 > [!NOTE]
 > There is no release of Packstation yet. The charts are for a trial, and their values can still change.
@@ -72,6 +72,43 @@ NetworkPolicies protect Packstation and its database. They only work if the netw
     At `https://localhost:8443/setup`, use the setup code to choose a password and connect an authenticator app.
 
 You can now upload files. They wait for a scan until you add a worker.
+
+## Add a worker
+
+A worker scans the files. It has a namespace of its own, because it processes files from people you may not trust. Its node needs 5 GB of free memory and 16 GB of free disk space.
+
+1. **Register the worker** at **Administration > Workers** with the scanner `clamav`, and copy the join token.
+
+2. **Save the token** in a Secret. Paste it, press Enter and then Ctrl+D:
+
+    ```bash
+    kubectl create namespace packstation-worker
+    kubectl -n packstation-worker create secret generic packstation-join-token --from-file=join-token=/dev/stdin
+    ```
+
+3. **Install the worker:**
+
+    ```bash
+    helm install packstation-worker charts/packstation-worker -n packstation-worker \
+      --set config.worker.url=https://packstation-internal.packstation.svc:9443 \
+      --set secrets.joinToken=packstation-join-token
+    ```
+
+4. **Check the log.** After about a minute, it contains `the scanner works`:
+
+    ```bash
+    kubectl -n packstation-worker logs -f deployment/packstation-worker
+    ```
+
+The token works once and for one hour. The worker then has a certificate on its volume.
+
+**For more workers,** repeat the steps with another name for the worker, the Secret and the Helm release. To let one worker scan more files at the same time, set `config.worker.parallel`. The chart gives ClamAV the [memory and disk space](https://packstation.github.io/packstation/workers#files-at-the-same-time) for it.
+
+**Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`.
+
+**ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`.
+
+**After `helm uninstall`,** register the worker again: its certificate is deleted.
 
 ### Build the image
 

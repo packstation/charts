@@ -1,0 +1,11 @@
+apiVersion: v2
+name: packstation-worker
+description: A worker for Packstation, with its own ClamAV
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/packstation/packstation
+sources: [https://github.com/packstation/charts]
+annotations:
+  licenses: Apache-2.0

@@ -1,0 +1,60 @@
+{{- $name := include "worker.name" . }}
+# The worker. ClamAV is in another pod: containers in one pod share a network, and ClamAV must not have the one of the worker.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "worker.labels" (list . "worker") | nindent 4 }}
+spec:
+  # For another worker, register it and install this chart again. Two pods cannot share a certificate.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "worker.selector" (list . "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "worker.labels" (list . "worker") | nindent 8 }}
+      annotations:
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+    spec:
+      {{- include "worker.pod" . | nindent 6 }}
+      # No name server: through one, a worker could send data to the internet.
+      dnsPolicy: None
+      dnsConfig: {nameservers: [127.0.0.1]}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: {{ include "worker.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [worker]
+          env:
+            - {name: PACKSTATION_CONFIG, value: /etc/packstation/packstation.yaml}
+            - {name: PACKSTATION_WORKER_URL, value: "https://{{ include "worker.address" (list . "gate") }}:9443"}
+            - {name: PACKSTATION_WORKER_CLAMAV, value: "tcp://{{ include "worker.address" (list . "clamav") }}:3310"}
+            - {name: PACKSTATION_WORKER_DIR, value: /var/lib/packstation/worker}
+            - {name: PACKSTATION_WORKER_JOIN_TOKEN_FILE, value: /run/secrets/join-token/join-token}
+            {{- if .Values.metrics.enabled }}
+            - {name: PACKSTATION_METRICS_LISTEN, value: ":9090"}
+            {{- end }}
+          {{- if .Values.metrics.enabled }}
+          ports: [{name: metrics, containerPort: 9090}]
+          {{- end }}
+          securityContext: {{- include "worker.securityContext" . | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/packstation/packstation.yaml, subPath: packstation.yaml, readOnly: true}
+            - {name: join-token, mountPath: /run/secrets/join-token, readOnly: true}
+            - {name: worker, mountPath: /var/lib/packstation/worker}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}}
+        - name: join-token
+          secret: {secretName: {{ .Values.secrets.joinToken }}, items: [{key: join-token, path: join-token}]}
+        - name: worker
+          persistentVolumeClaim: {claimName: {{ $name }}-worker}

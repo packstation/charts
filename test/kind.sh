@@ -4,10 +4,10 @@
 #   test/kind.sh                                        with the published image of the chart
 #   IMAGE=localhost/packstation:trial test/kind.sh      with a local image
 #
-# ENGINE=docker for Docker, KEEP=1 keeps the cluster
+# ENGINE=docker for Docker, KEEP=1 keeps the cluster, WORKER=no leaves out the worker, which needs 5 GB of memory
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
-IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} C=packstation-test
+IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} WORKER=${WORKER:-yes} C=packstation-test
 NODE=docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 BUSYBOX=docker.io/library/busybox:1.37
 [ "$ENGINE" = docker ] || export KIND_EXPERIMENTAL_PROVIDER=$ENGINE
@@ -109,11 +109,44 @@ before=$(k get pod -l app.kubernetes.io/instance=packstation -o name)
 check "helm upgrade with another setting" install upgrade --set config.ui.timeZone=Europe/Berlin; check "ready" ready
 [ "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" != "$before" ] && ok "it started again" || bad "it started again"
 
+if [ "$WORKER" = yes ]; then
+  say "a worker"
+  w() { kubectl -n packstation-worker "$@"; }
+  joins() { # name of the worker: registers it as the page for workers does, and saves its join token
+    local token; token=pkj_$( { volume packstation-keys 'cat /v/ca.pem' | openssl x509 -outform DER | openssl dgst -sha256 -binary; openssl rand 32; } | base64 -w0 | tr '+/' '-_' | tr -d =)
+    k exec -i deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation <<SQL || return
+INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_$1', 'worker', '$1', '{clamav}', now());
+INSERT INTO join_tokens (hash, component_id, created_at, expires_at) VALUES (sha256('$token'), 'cmp_$1', now(), now() + interval '1 hour');
+SQL
+    w create secret generic packstation-join-token --from-literal=join-token="$token" >/dev/null; }
+  works() { for _ in $(seq 120); do w logs deployment/packstation-worker --since-time "$1" 2>/dev/null | grep -q 'the scanner works' && return; sleep 2; done; w get pods; w logs deployment/packstation-worker --tail 5; w logs deployment/packstation-worker-clamav --tail 5; return 1; }
+  used() { k exec deployment/postgres -- psql -qtA -U postgres packstation -c "SELECT count(*) FROM components WHERE id = 'cmp_first' AND used_at > '$1'" | grep -qx 1; }
+  uses() { for _ in $(seq 75); do used "$1" && return; sleep 2; done; w logs deployment/packstation-worker --tail 5; return 1; }
+  now() { date -u +%FT%TZ; }
+  begin=$(now); check "register a worker" joins first
+  check "helm install" helm install packstation-worker charts/packstation-worker -n packstation-worker --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} \
+    --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=packstation-join-token
+  check "the scanner works" works "$begin"
+  check "the worker uses its certificate" uses "$begin"
+  part() { echo "app.kubernetes.io/name=packstation-worker,app.kubernetes.io/instance=packstation-worker,app.kubernetes.io/component=$1"; }
+  web=$(k get service packstation -o jsonpath='{.spec.clusterIP}'); port=$(k get service packstation-internal -o jsonpath='{.spec.clusterIP}')
+  check "a pod without a policy reaches it by address (control)" opens n2 packstation-worker a=b "$port" 9443
+  refused "a pod like ClamAV does not, by address" opens n3 packstation-worker "$(part clamav)" "$port" 9443
+  refused "a pod like the worker does not without its gate" opens n4 packstation-worker "$(part worker)" "$port" 9443
+  refused "a pod like the gate does not reach the pages" opens n5 packstation-worker "$(part gate)" "$web" 443
+  refused "another pod does not reach ClamAV" opens n6 packstation-worker a=b packstation-worker-clamav 3310
+  kubectl label --dry-run=server --overwrite namespace packstation-worker pod-security.kubernetes.io/enforce=restricted >"$t/restricted" 2>&1; cat "$t/restricted"
+  if grep -q '^Warning: packstation' "$t/restricted"; then bad "the worker runs with the Pod Security level restricted"; else ok "the worker runs with the Pod Security level restricted"; fi
+  begin=$(now); w rollout restart deployment/packstation-worker deployment/packstation-worker-clamav >/dev/null
+  check "after a restart, the scanner works" works "$begin"
+fi
+
 say "uninstall and install again"
 helm uninstall packstation -n packstation >/dev/null; gone >/dev/null
 check "the volumes are still there" k get pvc packstation-keys packstation-quarantine packstation-release
 check "helm install" install install; check "ready" ready
 [ "$(ca)" = "$first" ] && ok "the CA is the same" || bad "the CA is the same"
+[ "$WORKER" != yes ] || check "the worker connects again" uses "$(date -u -d '+1 minute' +%FT%TZ)"
 
 say "a lost CA"
 k exec deployment/postgres -- psql -q -U postgres packstation -c "INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_TEST', 'worker', 'test', '{clamav}', now())" || bad "register a worker"

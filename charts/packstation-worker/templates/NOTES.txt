@@ -1,0 +1,3 @@
+Check that the worker is ready. After about a minute, its log contains "the scanner works":
+
+   kubectl -n {{ .Release.Namespace }} logs -f deployment/{{ include "worker.name" . }}

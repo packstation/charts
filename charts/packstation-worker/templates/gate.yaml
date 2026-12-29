@@ -1,0 +1,39 @@
+{{- /* Kubernetes allows these two settings since 1.32. Without them, the buffers of the network can need more memory. */ -}}
+{{- $buffers := semverCompare ">=1.32.0-0" .Capabilities.KubeVersion.Version }}
+# The only way from the worker to Central Packstation. The worker still checks the certificate.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "worker.name" . }}-gate
+  labels: {{- include "worker.labels" (list . "gate") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "worker.selector" (list . "gate") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "worker.labels" (list . "gate") | nindent 8 }}
+    spec:
+      {{- include "worker.pod" . | nindent 6 }}
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+        {{- if $buffers }}
+        # The buffers count for the memory: 64 connections on each side, with at most 3 MB each, are 384 MB.
+        sysctls:
+          - {name: net.ipv4.tcp_rmem, value: "4096 131072 2097152"}
+          - {name: net.ipv4.tcp_wmem, value: "4096 16384 1048576"}
+        {{- end }}
+      containers:
+        - name: gate
+          image: {{ include "worker.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [gate]
+          env:
+            - {name: PACKSTATION_WORKER_URL, value: {{ .Values.config.worker.url | quote }}}
+          ports: [{containerPort: 9443}]
+          securityContext: {{- include "worker.securityContext" . | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: {{ ternary "512Mi" "1536Mi" $buffers }}}}
