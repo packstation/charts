@@ -10,6 +10,7 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation # so that its log stays
 spec:
   backoffLimit: 0 # a second try could do it twice
+  ttlSecondsAfterFinished: 86400 # helm uninstall does not delete it
   template:
     metadata:
       labels: # without the ones of the Service
