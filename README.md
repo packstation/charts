@@ -1,5 +1,8 @@
 # Packstation charts
 
+[![Test](https://github.com/packstation/charts/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/packstation/charts/actions/workflows/test.yml?query=branch%3Amain)
+[![License](https://img.shields.io/github/license/packstation/charts)](LICENSE)
+
 Helm charts for [Packstation](https://github.com/packstation/packstation), a secure file gateway.
 
 | Chart | Installs |
