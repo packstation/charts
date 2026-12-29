@@ -6,7 +6,9 @@ metadata:
   labels: {{- include "packstation.labels" . | nindent 4 }}
 spec:
   podSelector:
-    matchLabels: {{- include "packstation.selector" . | nindent 6 }}
+    matchLabels: {app.kubernetes.io/name: {{ .Chart.Name }}}
+    matchExpressions: # also the Job for a command
+      - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name }}, {{ .Release.Name }}-command]}
   policyTypes: [Ingress, Egress]
   ingress:
     - ports: [{port: web}]

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm, openssl and the image.
+#
+#   IMAGE=localhost/packstation:trial test/kind.sh      ENGINE=docker for Docker, KEEP=1 keeps the cluster
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit
+IMAGE=${IMAGE:?} ENGINE=${ENGINE:-podman} C=packstation-test
+NODE=docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+BUSYBOX=docker.io/library/busybox:1.37
+[ "$ENGINE" = docker ] || export KIND_EXPERIMENTAL_PROVIDER=$ENGINE
+t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0
+trap '[ -n "${KEEP:-}" ] || kind delete cluster -q --name $C; rm -rf "${t:?}"' EXIT
+trap 'exit 1' INT TERM
+k() { kubectl -n packstation "$@"; }
+say() { printf '\n== %s (%ds)\n' "$1" "$SECONDS"; }
+ok() { echo "ok      $1"; }
+bad() { echo "FAILED  $1"; failed=1; }
+check() { local what=$1; shift; if "$@" >"$t/out" 2>&1; then ok "$what"; else bad "$what"; tail -5 "$t/out"; fi; }
+refused() { local what=$1; shift; if "$@" >"$t/out" 2>&1; then bad "$what"; else ok "$what"; fi; }
+ready() { k rollout status deployment/packstation --timeout "${1:-90s}"; }
+gone() { k wait --for=delete pod -l app.kubernetes.io/instance=packstation --timeout 90s; }
+stop() { k scale deployment/packstation --replicas 0 && gone; }
+start() { k scale deployment/packstation --replicas 1 && ready "$@"; }
+install() { helm "$1" packstation charts/packstation -n packstation -f examples/trial.yaml --set storage.className=test --set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}" "${@:2}"; }
+opens() { # name, namespace, labels, host, port: whether a pod reaches it
+  kubectl -n "$2" run "$1" --rm -i --quiet --restart Never --image $BUSYBOX --labels "$3" --command -- timeout 20 nc -z -w 4 "$4" "$5" </dev/null; }
+volume() { # claim, command: runs it as root on a volume
+  k run volume --rm -i --quiet --restart Never --image $BUSYBOX --overrides "{\"spec\":{\"containers\":[{\"name\":\"volume\",\"image\":\"$BUSYBOX\",\"command\":[\"sh\",\"-ec\",\"$2\"],\"volumeMounts\":[{\"name\":\"v\",\"mountPath\":\"/v\"}]}],\"volumes\":[{\"name\":\"v\",\"persistentVolumeClaim\":{\"claimName\":\"$1\"}}]}}" </dev/null; }
+ca() { volume packstation-keys 'sha256sum /v/ca.pem | cut -c1-64'; }
+says() { # container, text: waits until the log of the pod contains the text
+  for _ in $(seq 40); do k logs -l app.kubernetes.io/instance=packstation -c "$1" --tail 20 2>/dev/null | tee "$t/log" | grep -q -- "$2" && return; sleep 1.5; done; cat "$t/log"; return 1; }
+certificate() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=$1" -addext subjectAltName=DNS:localhost -keyout "$t/tls.key" -out "$t/tls.crt" 2>/dev/null
+  k create secret tls packstation-tls --cert "$t/tls.crt" --key "$t/tls.key" --dry-run=client -o yaml | k apply -f - >/dev/null; }
+
+say "cluster"
+kind create cluster -q --name $C --image $NODE --wait 120s || exit
+for i in "$IMAGE" "$BUSYBOX"; do
+  $ENGINE image inspect "$i" >/dev/null 2>&1 || $ENGINE pull -q "$i" >/dev/null || exit
+  $ENGINE save "$i" -o "$t/$(basename "${i%:*}").tar" && kind load image-archive "$t/$(basename "${i%:*}").tar" --name $C || exit
+done
+# The volumes that kind makes by default ignore fsGroup. These do not.
+kubectl apply -f - >/dev/null <<'Y'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: test, annotations: {defaultVolumeType: local}}
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer
+Y
+for n in packstation packstation-worker other; do kubectl create namespace $n >/dev/null; done
+
+say "installation, as in the README"
+owner=$(openssl rand -hex 24) runtime=$(openssl rand -hex 24)
+k create secret generic packstation-database --from-literal=owner-password="$owner" --from-literal=password="$runtime" \
+  --from-literal=migration-url="postgres://packstation_owner:$owner@postgres/packstation?sslmode=disable" --from-literal=url="postgres://packstation:$runtime@postgres/packstation?sslmode=disable" >/dev/null
+k create secret generic packstation-local-key --from-literal=local-key="$(openssl rand -base64 32)" >/dev/null
+certificate first; k apply -f examples/postgres.yaml >/dev/null
+check "the database starts" k rollout status deployment/postgres --timeout 180s
+check "helm install" install install
+check "Packstation is ready" ready
+check "the first admin" k exec deployment/packstation -- packstation init --admin-user ada
+k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2
+check "the setup page through port-forward" curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/setup
+first=$(ca); echo "CA: ${first:0:12}"
+
+say "NetworkPolicies"
+check "another namespace reaches the pages" opens web other a=b packstation.packstation 443
+refused "another namespace does not reach the port for workers" opens w1 other a=b packstation-workers.packstation 9443
+check "the namespace of the workers does" opens w2 packstation-worker a=b packstation-workers.packstation 9443
+refused "another pod does not reach the database" opens d1 packstation a=b postgres 5432
+check "a pod with the label of Packstation does" opens d2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command postgres 5432
+api=$(kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}')
+check "a pod without a policy reaches port 6443 of the node (control)" opens e1 packstation a=b "$api" 6443
+refused "Packstation does not" opens e2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command "$api" 6443
+
+say "restart and rights of the volumes"
+k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check "ready after a restart" ready
+k patch deployment packstation -p '{"spec":{"template":{"spec":{"securityContext":{"fsGroupChangePolicy":"Always"}}}}}' >/dev/null
+check "with fsGroupChangePolicy Always, the CA is refused with its path (control)" says ca 'ca.pem: other users can read'
+k rollout undo deployment/packstation >/dev/null; stop >/dev/null
+volume packstation-keys 'chown 0:0 /v; chmod 755 /v; chmod 644 /v/ca.pem'; volume packstation-quarantine 'chown 0:0 /v; chmod -R go+rX /v'
+k scale deployment/packstation --replicas 1 >/dev/null
+check "restored volumes are refused" says ca 'ca.pem: other users can read'
+stop >/dev/null; k apply -f examples/repair-volumes.yaml >/dev/null
+check "repair-volumes.yaml" k wait --for=condition=complete job/repair-volumes --timeout 60s
+check "ready after the repair" start
+k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check "and after another restart" ready
+[ "$(ca)" = "$first" ] && ok "the CA is the same" || bad "the CA is the same"
+
+say "certificate and settings"
+certificate second
+served() { kill $forward 2>/dev/null; k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5; openssl s_client -connect localhost:18443 </dev/null 2>/dev/null | grep -q 'CN *= *second'; }
+renewed() { for _ in $(seq 50); do served && return; done; return 1; }
+check "a renewed certificate is used" renewed
+[ "$(k get pod -l app.kubernetes.io/instance=packstation -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')" = 0 ] && ok "without a restart" || bad "without a restart"
+before=$(k get pod -l app.kubernetes.io/instance=packstation -o name)
+check "helm upgrade with another setting" install upgrade --set config.ui.timeZone=Europe/Berlin; check "ready" ready
+[ "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" != "$before" ] && ok "it started again" || bad "it started again"
+
+say "uninstall and install again"
+helm uninstall packstation -n packstation >/dev/null; gone >/dev/null
+check "the volumes are still there" k get pvc packstation-keys packstation-quarantine packstation-release
+check "helm install" install install; check "ready" ready
+[ "$(ca)" = "$first" ] && ok "the CA is the same" || bad "the CA is the same"
+
+say "a lost CA"
+k exec deployment/postgres -- psql -q -U postgres packstation -c "INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_TEST', 'worker', 'test', '{clamav}', now())" || bad "register a worker"
+stop >/dev/null; volume packstation-keys 'mv /v/ca.pem /v/lost'; k scale deployment/packstation --replicas 1 >/dev/null
+check "with a worker and without its CA, it does not start and says why" says ca 'ca.pem is missing, but workers are registered'
+stop >/dev/null
+job=$(helm get values packstation -n packstation -o yaml | helm template packstation charts/packstation -f - --set-json 'command=["ca", "replace"]' -s templates/command.yaml | k create -f - -o name)
+check "the Job for ca replace" k wait --for=condition=complete "$job" --timeout 60s; k logs "$job"
+check "ready with the new CA" start
+[ "$(ca)" != "$first" ] && ok "it is another CA" || bad "it is another CA"
+kill $forward 2>/dev/null
+echo; [ $failed = 0 ] && echo "all passed (${SECONDS}s)" || { echo "something failed (${SECONDS}s)"; k get pods,events | tail -30; }
+exit $failed

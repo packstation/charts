@@ -16,7 +16,7 @@ You need a cluster with Kubernetes 1.25 or newer and a default storage class, `k
 
 NetworkPolicies protect Packstation and its database. They only work if the network plugin of your cluster supports them.
 
-1. **Build the image** in a copy of the main repository, and make it available in your cluster. With kind:
+1. **Build the image**, because none is published yet. Run this in a copy of the main repository, and make it available in your cluster. With kind:
 
     ```bash
     podman build -t localhost/packstation:trial .
@@ -110,43 +110,97 @@ A change of `config` restarts it automatically. A renewed certificate needs no r
 
 ## Use it in production
 
+### Secrets
+
+Write each value into a file, so that it is not in the history of your shell. Then create the Secrets that you need:
+
+```bash
+kubectl create secret generic packstation-database --from-file=url --from-file=migration-url
+kubectl create secret generic packstation-local-key --from-file=local-key
+kubectl create secret generic packstation-oidc --from-file=client-secret
+kubectl create secret generic packstation-quarantine-s3 --from-file=access-key --from-file=secret-key
+```
+
+`openssl rand -base64 32 > local-key` creates the key for local users. Delete the files afterwards. You can also use a tool such as External Secrets, if it creates Secrets with the same keys.
+
+For [additional identity providers](https://packstation.github.io/packstation/sign-in#several-identity-providers), set the Secret for each `id`. The chart sets `clientSecretFile`:
+
+```yaml
+secrets:
+  additionalProviders:
+    partner: packstation-partner
+```
+
 ### Database
 
-Use a PostgreSQL with backups. Create the two users as in [Getting started](https://packstation.github.io/packstation/getting-started#start-packstation), and use `sslmode=verify-full` in both URLs. If its port is not 5432, change `networkPolicy.egress`.
+Use a PostgreSQL with backups. Create the two users as in [Getting started](https://packstation.github.io/packstation/getting-started#start-packstation), and use `sslmode=verify-full` in both URLs.
 
-### Certificate
+### Other ports
 
-- **From your CA:** create a Secret with `kubectl create secret tls`, and set its name in `tls.secret`.
-- **From cert-manager:** also set `tls.issuerRef`. The host comes from `config.ui.publicUrl`.
+Packstation can only connect to the ports 5432 and 443. If your database, identity provider or S3 server uses another port, add it to `networkPolicy.egress`. The list replaces the default one:
 
-    ```yaml
-    tls:
-      secret: packstation-tls
-      issuerRef: {name: company, kind: ClusterIssuer}
-    ```
+```yaml
+networkPolicy:
+  egress:
+    - ports: [{port: 5432}, {port: 443}, {port: 9000}]
+```
 
-- **At an Ingress:** Packstation then gets plain HTTP, so only the Ingress controller may reach it. This example is for ingress-nginx, where the pods of the cluster have addresses in `10.244.0.0/16`:
+### Load balancer
 
-    ```yaml
-    config:
-      trustedProxies: [10.244.0.0/16]
+Packstation ends TLS itself:
 
-    ingress:
-      enabled: true
-      className: nginx
-      tlsSecret: packstation-tls
-      annotations:
-        nginx.ingress.kubernetes.io/proxy-body-size: "0"
-        nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-        nginx.ingress.kubernetes.io/proxy-buffering: "off"
-        nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+```yaml
+service:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
 
-    networkPolicy:
-      from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
-    ```
+tls:
+  secret: packstation-tls
+```
 
-    Without the first annotation, ingress-nginx refuses uploads above 1 MB.
+Create the Secret with `kubectl create secret tls`, or let cert-manager create it. The host comes from `config.ui.publicUrl`:
+
+```yaml
+tls:
+  secret: packstation-tls
+  issuerRef: {name: company, kind: ClusterIssuer}
+```
+
+Without `externalTrafficPolicy: Local`, Packstation can see the address of a node instead of the client. Then audit events contain the wrong address, tokens that are limited to networks are refused, and failed sign-ins of one user can block others. After the installation, sign in and check the address in the [audit event](https://packstation.github.io/packstation/audit-events).
+
+### Ingress
+
+With an Ingress, Packstation gets plain HTTP, so only the Ingress controller may reach it. This example is for Traefik in the namespace `traefik`, in a cluster where pods have addresses in `10.244.0.0/16`:
+
+```yaml
+config:
+  trustedProxies: [10.244.0.0/16]
+
+ingress:
+  enabled: true
+  className: traefik
+  tlsSecret: packstation-tls
+
+networkPolicy:
+  from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+```
+
+Traefik stops every request that takes longer than 60 seconds, so also large uploads. Change this in the values of its own chart, and let it see the address of the client:
+
+```yaml
+ports:
+  websecure:
+    transport:
+      respondingTimeouts:
+        readTimeout: 0
+
+service:
+  spec:
+    externalTrafficPolicy: Local
+```
+
+With another controller, check three things: the largest upload, the longest time of a request, and that it passes uploads on without storing them first.
 
 ### CA of your company
 
@@ -155,9 +209,10 @@ If your identity provider, S3 server or database has a certificate from an inter
 ```yaml
 trustedCAs:
   - configMap: company-ca
+    key: ca.crt
 ```
 
-The files are in `/etc/packstation/ca/company-ca`. For the database, also add `sslrootcert=/etc/packstation/ca/company-ca/ca.crt` to both URLs.
+The chart uses only this key. For the database, also add `sslrootcert=/etc/packstation/ca/company-ca/ca.crt` to both URLs.
 
 ### S3
 
@@ -175,13 +230,21 @@ secrets:
 
 ### Backup
 
-Back up the database, both stores and the volume `packstation-keys`. This volume contains the CA for workers, which Packstation creates at the first start.
+Back up the database, both stores, the volume `packstation-keys` and the value of `packstation-local-key`. The volume contains the CA for workers, which Packstation creates at the first start.
 
 | What happened | What to do |
 |---|---|
 | The pod moved, or you ran `helm upgrade` | Nothing |
 | The cluster was rebuilt, or the file `ca.pem` was deleted | Restore the backup |
 | The CA was stolen, or there is no backup of it | Run `ca replace`, see below. Then every worker has to join again. |
+
+**After you restore volumes,** other users can often read the files, and Packstation refuses them. Its log then contains the path and `other users can read`. Repair the volumes while Packstation is stopped:
+
+```bash
+kubectl apply -f examples/repair-volumes.yaml
+kubectl wait --for=condition=complete job/repair-volumes
+kubectl delete job repair-volumes
+```
 
 If `ca.pem` is missing but workers are registered, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, run `restored --yes` before you start Packstation. See [Restore](https://packstation.github.io/packstation/deployment#restore).
 
@@ -191,6 +254,7 @@ While Packstation runs, use `kubectl exec deployment/packstation -- packstation 
 
 ```bash
 kubectl scale deployment/packstation --replicas 0
+kubectl wait --for=delete pod -l app.kubernetes.io/instance=packstation --timeout 90s
 helm get values packstation -o yaml | helm template packstation charts/packstation -f - \
   --set-json 'command=["ca", "replace"]' -s templates/command.yaml | kubectl create -f -
 kubectl logs -f job/NAME

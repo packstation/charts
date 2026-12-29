@@ -14,7 +14,7 @@ spec:
     metadata:
       labels: {{- include "packstation.labels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ toYaml .Values.config | sha256sum }}
+        checksum/config: {{ include "packstation.yaml" . | sha256sum }}
         {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
     spec:
       {{- include "packstation.pod" . | nindent 6 }}

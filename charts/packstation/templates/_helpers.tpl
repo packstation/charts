@@ -64,7 +64,7 @@ capabilities: {drop: [ALL]}
 {{- $ids := list -}}
 {{- range $providers -}}
 {{- $ids = append $ids .id -}}
-{{- if .clientSecret }}{{ fail (printf "config.auth.additionalProviders: clientSecret of %q cannot be set. Use secrets.additionalProviders, and set clientSecretFile to /run/secrets/additional-providers/%s/client-secret." .id .id) }}{{ end -}}
+{{- if or .clientSecret .clientSecretFile }}{{ fail (printf "config.auth.additionalProviders: clientSecret and clientSecretFile of %q cannot be set. Use secrets.additionalProviders." .id) }}{{ end -}}
 {{- end -}}
 {{- range $id, $_ := .Values.secrets.additionalProviders -}}
 {{- if not (has $id $ids) }}{{ fail (printf "secrets.additionalProviders: there is no provider %q in config.auth.additionalProviders." $id) }}{{ end -}}
@@ -83,6 +83,17 @@ capabilities: {drop: [ALL]}
 {{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.from) }}{{ fail "networkPolicy.from is missing: without TLS in Packstation, only your proxy may reach it. Any other pod in config.trustedProxies could send a wrong client address." }}{{ end -}}
 {{- end -}}
 {{- if and (or .Values.ingress.enabled .Values.tls.issuerRef) (not (include "packstation.config" (list . "ui" "publicUrl"))) }}{{ fail "config.ui.publicUrl is missing: the host of the Ingress and of the certificate comes from it." }}{{ end -}}
+{{- end }}
+
+{{- /* packstation.yaml, with the files for the secrets of additional providers */ -}}
+{{- define "packstation.yaml" -}}
+{{- $config := deepCopy .Values.config -}}
+{{- if .Values.secrets.additionalProviders -}}
+{{- range $config.auth.additionalProviders -}}
+{{- if hasKey $.Values.secrets.additionalProviders .id }}{{ $_ := set . "clientSecretFile" (printf "/run/secrets/additional-providers/%s/client-secret" .id) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $config -}}
 {{- end }}
 
 {{- define "packstation.host" -}}
@@ -147,8 +158,8 @@ capabilities: {drop: [ALL]}
 {{- if .Values.secrets.oidcClient }}
 - {name: oidc, mountPath: /run/secrets/oidc, readOnly: true}
 {{- end }}
-{{- range $id, $_ := .Values.secrets.additionalProviders }}
-- {name: provider-{{ $id }}, mountPath: /run/secrets/additional-providers/{{ $id }}, readOnly: true}
+{{- range $i, $id := keys .Values.secrets.additionalProviders | sortAlpha }}
+- {name: provider-{{ $i }}, mountPath: /run/secrets/additional-providers/{{ $id }}, readOnly: true}
 {{- end }}
 {{- range $store := list "quarantine" "release" }}
 {{- if get $.Values.secrets (printf "%sS3" $store) }}
@@ -187,6 +198,7 @@ affinity: {{- toYaml . | nindent 8 }}
 {{- end }}
 {{- end }}
 
+{{- /* Of each Secret only the keys that Packstation reads: the one of a CA can also contain its private key. */ -}}
 {{- define "packstation.volumes" -}}
 {{- $name := include "packstation.name" . -}}
 - name: config
@@ -199,24 +211,24 @@ affinity: {{- toYaml . | nindent 8 }}
   persistentVolumeClaim: {claimName: {{ .Values.storage.keys.existingClaim | default (printf "%s-keys" $name) }}}
 {{- with .Values.tls.secret }}
 - name: tls
-  secret: {secretName: {{ . }}}
+  secret: {secretName: {{ . }}, items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]}
 {{- end }}
 {{- with .Values.secrets.localKey }}
 - name: local
-  secret: {secretName: {{ . }}}
+  secret: {secretName: {{ . }}, items: [{key: local-key, path: local-key}]}
 {{- end }}
 {{- with .Values.secrets.oidcClient }}
 - name: oidc
-  secret: {secretName: {{ . }}}
+  secret: {secretName: {{ . }}, items: [{key: client-secret, path: client-secret}]}
 {{- end }}
-{{- range $id, $secret := .Values.secrets.additionalProviders }}
-- name: provider-{{ $id }}
-  secret: {secretName: {{ $secret }}}
+{{- range $i, $id := keys .Values.secrets.additionalProviders | sortAlpha }}
+- name: provider-{{ $i }} # an id can be longer than the name of a volume
+  secret: {secretName: {{ get $.Values.secrets.additionalProviders $id }}, items: [{key: client-secret, path: client-secret}]}
 {{- end }}
 {{- range $store := list "quarantine" "release" }}
 {{- with get $.Values.secrets (printf "%sS3" $store) }}
 - name: {{ $store }}-s3
-  secret: {secretName: {{ . }}}
+  secret: {secretName: {{ . }}, items: [{key: access-key, path: access-key}, {key: secret-key, path: secret-key}]}
 {{- else }}
 - name: {{ $store }}
   persistentVolumeClaim: {claimName: {{ (get $.Values.storage $store).existingClaim | default (printf "%s-%s" $name $store) }}}
@@ -225,9 +237,9 @@ affinity: {{- toYaml . | nindent 8 }}
 {{- range $i, $ca := .Values.trustedCAs }}
 - name: ca-{{ $i }}
   {{- if $ca.secret }}
-  secret: {secretName: {{ $ca.secret }}}
+  secret: {secretName: {{ $ca.secret }}, items: [{key: {{ $ca.key | default "ca.crt" }}, path: ca.crt}]}
   {{- else }}
-  configMap: {name: {{ $ca.configMap }}}
+  configMap: {name: {{ $ca.configMap }}, items: [{key: {{ $ca.key | default "ca.crt" }}, path: ca.crt}]}
   {{- end }}
 {{- end }}
 {{- end }}

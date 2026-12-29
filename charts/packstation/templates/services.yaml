@@ -8,6 +8,9 @@ metadata:
   {{- end }}
 spec:
   type: {{ .Values.service.type }}
+  {{- if and .Values.service.externalTrafficPolicy (ne .Values.service.type "ClusterIP") }}
+  externalTrafficPolicy: {{ .Values.service.externalTrafficPolicy }}
+  {{- end }}
   selector: {{- include "packstation.selector" . | nindent 4 }}
   ports:
     - {name: {{ ternary "https" "http" (not (empty .Values.tls.secret)) }}, port: {{ ternary 443 80 (not (empty .Values.tls.secret)) }}, targetPort: web}
@@ -23,6 +26,9 @@ metadata:
   {{- end }}
 spec:
   type: {{ .Values.workers.service.type }}
+  {{- if and .Values.workers.service.externalTrafficPolicy (ne .Values.workers.service.type "ClusterIP") }}
+  externalTrafficPolicy: {{ .Values.workers.service.externalTrafficPolicy }}
+  {{- end }}
   selector: {{- include "packstation.selector" . | nindent 4 }}
   ports:
     - {name: workers, port: 9443, targetPort: workers}

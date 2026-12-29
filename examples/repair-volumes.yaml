@@ -1,0 +1,35 @@
+# Gives restored volumes back to Packstation, which refuses files that others can read. Stop Packstation first, see the README.
+# If a store is an S3 bucket, remove its volume here.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: repair-volumes
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: repair
+          image: docker.io/library/busybox:1.37
+          command:
+            - sh
+            - -ec
+            - |
+              chown -R 65532:65532 /volumes/*
+              find /volumes/* -mindepth 1 -exec chmod go= {} +
+              chmod 2770 /volumes/* # so that Kubernetes changes nothing at the next start
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [CHOWN, FOWNER, DAC_OVERRIDE]}
+          volumeMounts:
+            - {name: keys, mountPath: /volumes/keys}
+            - {name: quarantine, mountPath: /volumes/quarantine}
+            - {name: release, mountPath: /volumes/release}
+      volumes:
+        - {name: keys, persistentVolumeClaim: {claimName: packstation-keys}}
+        - {name: quarantine, persistentVolumeClaim: {claimName: packstation-quarantine}}
+        - {name: release, persistentVolumeClaim: {claimName: packstation-release}}

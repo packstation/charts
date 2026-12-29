@@ -6,4 +6,4 @@ metadata:
   labels: {{- include "packstation.labels" . | nindent 4 }}
 data:
   packstation.yaml: |
-    {{- toYaml .Values.config | nindent 4 }}
+    {{- include "packstation.yaml" . | nindent 4 }}

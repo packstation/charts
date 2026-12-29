@@ -8,7 +8,7 @@ config: {}
 #    local:
 #      enabled: true
 
-# Names of Secrets that you have created. The guide has the commands.
+# Names of Secrets that you have created, see "Secrets" in the README.
 secrets:
   database: "" # required. Keys: url, migration-url
   localKey: "" # for auth.local. Key: local-key
@@ -22,15 +22,17 @@ tls:
   secret: "" # Keys: tls.crt, tls.key
   issuerRef: {} # cert-manager creates the Secret, for example {name: company, kind: ClusterIssuer}
 
-# CAs of your company, for the identity provider, S3 and the database. Each entry is {secret: NAME} or {configMap: NAME}.
-# The files are in /etc/packstation/ca/NAME, for example for sslrootcert in the URL of the database.
+# CAs of your company, for the identity provider, S3 and the database. Each entry is {secret: NAME} or {configMap: NAME}, with
+# "key" if the certificate is not in ca.crt. The file is /etc/packstation/ca/NAME/ca.crt, for example for sslrootcert in the
+# URL of the database.
 trustedCAs: []
 
 service:
   type: ClusterIP
   annotations: {}
+  externalTrafficPolicy: "" # with LoadBalancer, use Local. Otherwise Packstation can see the address of a node instead of the client.
 
-# The host comes from config.ui.publicUrl.
+# The host comes from config.ui.publicUrl. With tls.secret, your Ingress controller has to connect to Packstation with HTTPS.
 ingress:
   enabled: false
   className: ""
@@ -44,6 +46,7 @@ workers:
   service:
     type: ClusterIP
     annotations: {}
+    externalTrafficPolicy: ""
 
 # helm uninstall keeps the volumes. With an S3 bucket in config.storage, a store needs no volume.
 storage:
@@ -61,7 +64,7 @@ storage:
 # Metrics for Prometheus on port 9090. The port has no sign-in.
 metrics:
   enabled: false
-  namespaces: [] # that can reach the port
+  namespaces: [] # that can reach the port. Nobody can until you add one, for example the one of Prometheus.
 
 networkPolicy:
   enabled: true
@@ -70,7 +73,7 @@ networkPolicy:
   # What Packstation can reach, as in "egress" of a NetworkPolicy. DNS is always open.
   egress:
     - ports: [{port: 5432}] # PostgreSQL
-    - ports: [{port: 443}] # identity provider and S3
+    - ports: [{port: 443}] # identity provider and S3. For other ports, add them here.
 
 image:
   repository: ghcr.io/packstation/packstation
