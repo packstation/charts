@@ -11,7 +11,7 @@ IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} WORKER=${WORKER:-yes} C=packstation-te
 NODE=docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 BUSYBOX=docker.io/library/busybox:1.37
 [ "$ENGINE" = docker ] || export KIND_EXPERIMENTAL_PROVIDER=$ENGINE
-t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0 forward=
+t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0 forward= release=none
 trap '[ -n "${KEEP:-}" ] || kind delete cluster -q --name $C; rm -rf "${t:?}"' EXIT
 trap 'exit 1' INT TERM
 k() { kubectl -n packstation "$@"; }
@@ -164,13 +164,14 @@ INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_tes
 INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"
   check "the pages after the upgrade" reachable
   api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
-  scanned() { # name, content, result
+  scanned() { # name, content, result, state
     local id all; id=$(api POST "" -H 'Content-Type: application/json' -d "{\"filename\": \"$1\"}" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
     [ -n "$id" ] && printf %s "$2" | api PUT "/$id/content" -H 'Content-Type: application/octet-stream' --data-binary @- || return
     for _ in $(seq 60); do all=$(api GET "/$id/inspections"); grep -q '"verdict"' <<<"$all" && break; sleep 2; done
-    grep -q "\"verdict\": *\"$3\"" <<<"$all" || { echo "$all"; api GET "/$id"; return 1; }; }
-  check "a normal file is CLEAN" scanned normal.txt "nothing to see here" CLEAN
-  check "the EICAR test file is MALICIOUS" scanned eicar.txt 'X5O!P%@AP[4\PZX54(P^)7CC)7}$''EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' MALICIOUS
+    grep -q "\"verdict\": *\"$3\"" <<<"$all" || { echo "$all"; api GET "/$id"; return 1; }
+    for _ in $(seq 15); do [ "$(api GET "/$id" | field state)" != "$4" ] || return 0; sleep 2; done; echo "$all"; api GET "/$id"; return 1; }
+  check "a normal file is CLEAN" scanned normal.txt "nothing to see here" CLEAN PENDING_RELEASE
+  check "the EICAR test file is MALICIOUS" scanned eicar.txt 'X5O!P%@AP[4\PZX54(P^)7CC)7}$''EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' MALICIOUS REJECTED
   part() { echo "app.kubernetes.io/name=packstation-worker,app.kubernetes.io/instance=packstation-worker,app.kubernetes.io/component=$1"; }
   web=$(k get service packstation -o jsonpath='{.spec.clusterIP}'); port=$(k get service packstation-internal -o jsonpath='{.spec.clusterIP}')
   check "a pod without a policy reaches it by address (control)" opens n2 packstation-worker a=b "$port" 9443
@@ -192,7 +193,7 @@ if [ "$WORKER" = yes ]; then
   check "ada signs in" signs_in
   file=$(db -c "SELECT id FROM submissions WHERE filename = 'normal.txt'")
   releases() { local e; e=$(ada GET "submissions/$file" | grep -o 'evl_[A-Za-z0-9]*' | head -1)
-    ada POST "submissions/$file/release" -d "{\"evaluation_id\": \"$e\", \"audience\": {\"uploader\": true}, \"reason\": \"test\"}" || return
+    ada POST "submissions/$file/release" -d "{\"evaluation_id\": \"$e\", \"audience\": {\"uploader\": true}, \"reason\": \"test\"}" || { ada GET "submissions/$file"; return 1; }
     for _ in $(seq 30); do release=$(ada GET "submissions/$file" | field release_id); [ -z "$release" ] || return 0; sleep 1; done; ada GET "submissions/$file"; return 1; }
   downloads() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" "https://localhost:18443/api/v1/releases/$release/content" >"$t/got" || { cat "$t/got"; return 1; }; [ "$(cat "$t/got")" = "nothing to see here" ]; }
   check "ada releases the normal file" releases; check "the service account downloads it" downloads
@@ -228,7 +229,7 @@ if [ "$WORKER" = yes ]; then
   downloads >"$t/out" 2>&1; grep -q release_paused "$t/out" && ok "the release is paused" || { bad "the release is paused"; cat "$t/out"; }
   check "ada confirms it" ada POST "releases/$release/confirm" -d '{}'; check "the file is the same" downloads
   check "the worker connects without a new join token" uses "$(date -u -d '+1 minute' +%FT%TZ)"
-  check "and scans a new file" scanned after.txt "after the restore" CLEAN
+  check "and scans a new file" scanned after.txt "after the restore" CLEAN PENDING_RELEASE
 fi
 
 say "uninstall and install again"
