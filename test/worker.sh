@@ -49,6 +49,46 @@ if grep -q '^Warning: packstation' "$t/restricted"; then bad "the worker runs wi
 begin=$(now); w rollout restart deployment/packstation-worker deployment/packstation-worker-clamav >/dev/null
 check "after a restart, the scanner works" works "$begin"
 
+say "signatures from a mirror with a private CA, through a proxy with a password"
+o() { kubectl -n other "$@"; }
+mirror() ( set -e
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=mirror -addext subjectAltName=DNS:mirror.other.svc -keyout "$t/mirror.key" -out "$t/mirror.crt"
+  o create secret tls mirror --cert "$t/mirror.crt" --key "$t/mirror.key"; o create configmap mirror --from-file=test/mirror.py
+  clamav=$(w get deployment packstation-worker-signatures -o jsonpath='{.spec.template.spec.containers[0].image}')
+  o apply -f - <<Y
+apiVersion: v1
+kind: Pod
+metadata: {name: mirror, labels: {app: mirror}}
+spec:
+  initContainers:
+    - {name: files, image: "$clamav", command: [sh, -c, "cp /var/lib/clamav/*.cvd /mirror/"], volumeMounts: [{name: files, mountPath: /mirror}]}
+  containers:
+    - name: mirror
+      image: docker.io/library/python:3.14-alpine
+      command: [python, /test/mirror.py]
+      readinessProbe: {tcpSocket: {port: 3128}, periodSeconds: 1}
+      volumeMounts: [{name: files, mountPath: /mirror}, {name: test, mountPath: /test}, {name: tls, mountPath: /tls}]
+  volumes: [{name: files, emptyDir: {}}, {name: test, configMap: {name: mirror}}, {name: tls, secret: {secretName: mirror}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mirror}
+spec: {selector: {app: mirror}, ports: [{name: proxy, port: 3128}, {name: mirror, port: 8443}]}
+Y
+  o wait --for=condition=ready pod/mirror --timeout 180s )
+check "a mirror and a proxy" mirror
+kubectl create namespace closed >/dev/null; kubectl -n closed create secret generic proxy --from-literal=proxy='http://scan:a%23b@mirror.other.svc:3128' >/dev/null
+kubectl -n closed create configmap company-ca --from-file=ca.crt="$t/mirror.crt" >/dev/null
+# Only the pod with the signatures matters here. It can reach nothing but the proxy.
+check "helm install" helm install packstation-worker charts/packstation-worker -n closed --set storage.className=test --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=none \
+  --set secrets.proxy=proxy --set 'trustedCAs[0].configMap=company-ca' --set clamav.mirror=https://mirror.other.svc:8443 --set 'networkPolicy.signatures[0].ports[0].port=3128' --set 'clamav.resources.requests.cpu=1m'
+loads() { for _ in $(seq 60); do o logs mirror | grep -q 'mirror 200 /daily.cvd\|mirror 304 /daily.cvd' && return; sleep 2; done; kubectl -n closed get pods; kubectl -n closed logs deployment/packstation-worker-signatures --tail 20; return 1; }
+check "the mirror gets a request for the signatures" loads; o logs mirror | sort | uniq -c
+o logs mirror | grep -q 'proxy ok mirror.other.svc:8443' && ok "it came through the proxy, with the password" || bad "it came through the proxy, with the password"
+updated() { for _ in $(seq 30); do kubectl -n closed logs deployment/packstation-worker-signatures | grep -q 'daily.cvd database is up-to-date\|daily.cvd updated' && return; sleep 2; done; kubectl -n closed logs deployment/packstation-worker-signatures --tail 20; return 1; }
+check "freshclam accepts the signatures" updated
+kubectl delete namespace closed >/dev/null; o delete pod mirror >/dev/null
+
 say "backup and restore, as in the README"
 check "ada sets up the account" sets_up
 check "ada is a releaser" k exec deployment/packstation -- packstation grant --role releaser --user "$(db -c "SELECT id FROM users WHERE subject = 'ada'")"

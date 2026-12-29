@@ -83,6 +83,9 @@ capabilities: {drop: [ALL]}
 {{- if not .Values.config.trustedProxies }}{{ fail "There is no TLS. Set tls.secret, or set config.trustedProxies to the network of your proxy, for example the pods of the Ingress controller." }}{{ end -}}
 {{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.from) }}{{ fail "networkPolicy.from is missing: without TLS in Packstation, only your proxy may reach it. Any other pod in config.trustedProxies could send a wrong client address." }}{{ end -}}
 {{- end -}}
+{{- if contains "@" .Values.httpsProxy }}{{ fail "httpsProxy cannot contain a password. Use secrets.proxy." }}{{ end -}}
+{{- if and .Values.httpsProxy .Values.secrets.proxy }}{{ fail "Set httpsProxy or secrets.proxy, not both." }}{{ end -}}
+{{- if and .Values.noProxy (not (or .Values.httpsProxy .Values.secrets.proxy)) }}{{ fail "noProxy is set, but there is no proxy. Set httpsProxy or secrets.proxy." }}{{ end -}}
 {{- $cas := list -}}
 {{- range .Values.trustedCAs -}}
 {{- $ca := .secret | default .configMap -}}
@@ -126,6 +129,15 @@ capabilities: {drop: [ALL]}
 {{- if .Values.secrets.oidcClient }}
 - {name: PACKSTATION_OIDC_CLIENT_SECRET_FILE, value: /run/secrets/oidc/client-secret}
 {{- end }}
+{{- with .Values.httpsProxy }}
+- {name: HTTPS_PROXY, value: {{ . | quote }}}
+{{- end }}
+{{- if .Values.secrets.proxy }}
+- {name: HTTPS_PROXY_FILE, value: /run/secrets/proxy/proxy}
+{{- end }}
+{{- with .Values.noProxy }}
+- {name: NO_PROXY, value: {{ . | quote }}}
+{{- end }}
 {{- range $store := list "quarantine" "release" }}
 {{- if get $.Values.secrets (printf "%sS3" $store) }}
 - {name: PACKSTATION_{{ upper $store }}_S3_ACCESS_KEY_FILE, value: /run/secrets/{{ $store }}-s3/access-key}
@@ -164,6 +176,9 @@ capabilities: {drop: [ALL]}
 {{- end }}
 {{- if .Values.secrets.oidcClient }}
 - {name: oidc, mountPath: /run/secrets/oidc, readOnly: true}
+{{- end }}
+{{- if .Values.secrets.proxy }}
+- {name: proxy, mountPath: /run/secrets/proxy, readOnly: true}
 {{- end }}
 {{- range $i, $id := keys .Values.secrets.additionalProviders | sortAlpha }}
 - {name: provider-{{ $i }}, mountPath: /run/secrets/additional-providers/{{ $id }}, readOnly: true}
@@ -227,6 +242,10 @@ affinity: {{- toYaml . | nindent 8 }}
 {{- with .Values.secrets.oidcClient }}
 - name: oidc
   secret: {secretName: {{ . }}, items: [{key: client-secret, path: client-secret}]}
+{{- end }}
+{{- with .Values.secrets.proxy }}
+- name: proxy
+  secret: {secretName: {{ . }}, items: [{key: proxy, path: proxy}]}
 {{- end }}
 {{- range $i, $id := keys .Values.secrets.additionalProviders | sortAlpha }}
 - name: provider-{{ $i }} # an id can be longer than the name of a volume
