@@ -36,4 +36,10 @@ spec:
             - {name: PACKSTATION_CENTRAL_URL, value: {{ .Values.config.worker.url | quote }}}
           ports: [{containerPort: 9443}]
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: {{ ternary "512Mi" "1536Mi" $buffers }}}}
+          resources:
+            {{- if .Values.gate.resources }}
+            {{- toYaml .Values.gate.resources | nindent 12 }}
+            {{- else }}
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: {{ ternary "512Mi" "1536Mi" $buffers }}}
+            {{- end }}

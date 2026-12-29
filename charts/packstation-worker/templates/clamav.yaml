@@ -86,6 +86,7 @@ spec:
     metadata:
       labels: {{- include "worker.labels" (list . "signatures") | nindent 8 }}
       annotations:
+        kubectl.kubernetes.io/default-container: freshclam
         checksum/config: {{ print (.Files.Get "files/signatures.sh") (.Files.Get "files/freshclam.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") | sha256sum }}
     spec:
       {{- include "worker.pod" . | nindent 6 }}
@@ -114,7 +115,7 @@ spec:
                 mv "/signatures/$name.new" "/signatures/$name"
               done
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          resources: {{- toYaml .Values.signatures.resources | nindent 12 }}
           volumeMounts:
             - {name: signatures, mountPath: /signatures}
       containers:
@@ -136,7 +137,7 @@ spec:
             {{- end }}
           {{- end }}
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 2Gi}}
+          resources: {{- toYaml .Values.signatures.resources | nindent 12 }}
           volumeMounts:
             {{- range list "signatures.sh" "freshclam.conf" "packstation.ldb" "packstation.yar" }}
             - {name: config, mountPath: /etc/clamav/{{ . }}, subPath: {{ . }}, readOnly: true}

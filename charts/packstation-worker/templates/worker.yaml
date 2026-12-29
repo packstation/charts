@@ -47,7 +47,7 @@ spec:
           ports: [{name: metrics, containerPort: 9090}]
           {{- end }}
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - {name: config, mountPath: /etc/packstation/packstation.yaml, subPath: packstation.yaml, readOnly: true}
             - {name: join-token, mountPath: /run/secrets/join-token, readOnly: true}
