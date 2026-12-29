@@ -19,16 +19,20 @@ say() { printf '\n== %s (%ds)\n' "$1" "$SECONDS"; }
 ok() { echo "ok      $1"; }
 bad() { echo "FAILED  $1"; failed=1; }
 check() { local what=$1; shift; if "$@" >"$t/out" 2>&1; then ok "$what"; else bad "$what"; tail -5 "$t/out"; fi; }
-refused() { local what=$1; shift; if "$@" >"$t/out" 2>&1; then bad "$what"; else ok "$what"; fi; }
+refused() { local what=$1; shift; "$@" >"$t/out" 2>&1; if [ $? = 1 ]; then ok "$what"; else bad "$what"; tail -5 "$t/out"; fi; }
 ready() { k rollout status deployment/packstation --timeout "${1:-90s}"; }
 gone() { k wait --for=delete pod -l app.kubernetes.io/instance=packstation --timeout 90s; }
 stop() { k scale deployment/packstation --replicas 0 && gone; }
 start() { k scale deployment/packstation --replicas 1 && ready "$@"; }
 install() { helm "$1" packstation charts/packstation -n packstation -f examples/trial.yaml --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} "${@:2}"; }
-opens() { # name, namespace, labels, host, port: whether a pod reaches it
-  kubectl -n "$2" run "$1" --rm -i --quiet --restart Never --image $BUSYBOX --labels "$3" --command -- timeout 20 nc -z -w 4 "$4" "$5" </dev/null; }
+ended() { # namespace, pod: waits for its end and removes it. 0: it was successful, 1: it was not, 2: it has not ended
+  local phase=; for _ in $(seq 60); do phase=$(kubectl -n "$1" get pod "$2" -o jsonpath='{.status.phase}'); case $phase in Succeeded | Failed) break ;; esac; sleep 1; done
+  kubectl -n "$1" logs "$2"; kubectl -n "$1" delete pod "$2" --wait >/dev/null
+  case $phase in Succeeded) return 0 ;; Failed) return 1 ;; *) return 2 ;; esac; }
+opens() { # name, namespace, labels, host, port: whether a pod reaches it. It waits first, because the network plugin has to see a new pod.
+  kubectl -n "$2" run "$1" --restart Never --image $BUSYBOX --labels "$3" --command -- sh -c "sleep 5; timeout 20 nc -z -w 4 $4 $5" >/dev/null && ended "$2" "$1"; }
 volume() { # claim, command: runs it as root on a volume
-  k run volume --rm -i --quiet --restart Never --image $BUSYBOX --overrides "{\"spec\":{\"containers\":[{\"name\":\"volume\",\"image\":\"$BUSYBOX\",\"command\":[\"sh\",\"-ec\",\"$2\"],\"volumeMounts\":[{\"name\":\"v\",\"mountPath\":\"/v\"}]}],\"volumes\":[{\"name\":\"v\",\"persistentVolumeClaim\":{\"claimName\":\"$1\"}}]}}" </dev/null; }
+  k run volume --restart Never --image $BUSYBOX --overrides "{\"spec\":{\"containers\":[{\"name\":\"volume\",\"image\":\"$BUSYBOX\",\"command\":[\"sh\",\"-ec\",\"$2\"],\"volumeMounts\":[{\"name\":\"v\",\"mountPath\":\"/v\"}]}],\"volumes\":[{\"name\":\"v\",\"persistentVolumeClaim\":{\"claimName\":\"$1\"}}]}}" >/dev/null && ended packstation volume; }
 ca() { volume packstation-keys 'sha256sum /v/ca.pem | cut -c1-64'; }
 says() { # container, text: waits until the log of the pod contains the text
   for _ in $(seq 40); do k logs -l app.kubernetes.io/instance=packstation -c "$1" --tail 20 2>/dev/null | tee "$t/log" | grep -q -- "$2" && return; sleep 1.5; done; cat "$t/log"; return 1; }
