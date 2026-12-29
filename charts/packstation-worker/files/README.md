@@ -4,4 +4,6 @@ Copied from `deploy` of [Packstation](https://github.com/packstation/packstation
 cp ../packstation/deploy/{clamd.conf,freshclam.conf,packstation.ldb,packstation.yar} charts/packstation-worker/files/
 ```
 
-The chart replaces only `MaxThreads` in `clamd.conf`, to match `config.worker.parallel`.
+Take over the tag and the digest of the ClamAV image from `deploy/compose/compose.worker.yaml` too, in `clamav.image` of `values.yaml`.
+
+The chart replaces only `MaxThreads` and `MaxScanTime` in `clamd.conf`, to match `config.worker.parallel` and `clamav.maxScanTime`.

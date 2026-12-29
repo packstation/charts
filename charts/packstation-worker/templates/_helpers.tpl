@@ -22,6 +22,16 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{ .Values.image.repository }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ else }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ end }}
 {{- end }}
 
+{{- define "worker.clamavImage" -}}
+{{- with .Values.clamav.image }}{{ .repository }}{{ with .tag }}:{{ . }}{{ end }}{{ with .digest }}@{{ . }}{{ end }}{{ end }}
+{{- end }}
+
+{{- /* clamav.maxScanTime in minutes */ -}}
+{{- define "worker.scanMinutes" -}}
+{{- $time := .Values.clamav.maxScanTime -}}
+{{ mul (regexFind "^[0-9]+" $time | int) (ternary 60 1 (hasSuffix "h" $time)) }}
+{{- end }}
+
 {{- define "worker.securityContext" -}}
 readOnlyRootFilesystem: true
 allowPrivilegeEscalation: false
@@ -71,6 +81,7 @@ $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | re
   "worker.dir" "The chart sets it."
   "worker.clamav" "The chart sets it."
   "worker.joinToken" "Use secrets.joinToken."
+  "worker.maxScanTime" "Use clamav.maxScanTime."
   "metrics" "Use metrics.enabled." -}}
 {{- range $setting, $text := $use -}}
 {{- $at := $.Values.config -}}
@@ -86,6 +97,7 @@ $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | re
 {{- if not .Values.config.worker.url }}{{ fail "config.worker.url is missing: the address of Central Packstation, for example https://packstation-internal.packstation.svc:9443" }}{{ end -}}
 {{- if not (regexMatch "^https://[^/]+/?$" .Values.config.worker.url) }}{{ fail "config.worker.url must look like https://packstation-internal.packstation.svc:9443" }}{{ end -}}
 {{- if not .Values.secrets.joinToken }}{{ fail "secrets.joinToken is missing: the name of a Secret with the key join-token." }}{{ end -}}
+{{- with .Values.clamav.image }}{{ if not (or .tag .digest) }}{{ fail "clamav.image needs a tag or a digest." }}{{ end }}{{ end -}}
 {{- $parallel := include "worker.parallel" . | int -}}
 {{- if or (lt $parallel 1) (gt $parallel 8) }}{{ fail "config.worker.parallel must be from 1 to 8." }}{{ end -}}
 {{- end }}

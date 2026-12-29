@@ -64,21 +64,19 @@ backup() ( set -e; umask 077
   k apply -f examples/volumes.yaml; k wait --for=condition=ready pod/volumes --timeout 60s
   k exec volumes -- tar -c -C /volumes --exclude lost+found keys quarantine release >"$t/volumes.tar"
   k delete pod volumes
-  k get secret packstation-database packstation-local-key packstation-tls -o yaml >"$t/secrets.yaml" )
+  k get secret packstation-local-key -o jsonpath='{.data.local-key}' | base64 -d >"$t/local-key" )
 check "backup while Packstation runs" backup; tar -tf "$t/volumes.tar" | head -20
 kubectl delete namespace packstation >/dev/null; kubectl create namespace packstation >/dev/null
 restore() ( set -e
-  python3 - "$t/secrets.yaml" <<'P'
-import re, sys
-s = open(sys.argv[1]).read(); open(sys.argv[1], "w").write(re.sub(r"(?m)^    (uid|resourceVersion|creationTimestamp): .*\n", "", s))
-P
-  k apply -f "$t/secrets.yaml" -f examples/postgres.yaml; k rollout status deployment/postgres --timeout 120s
+  passwords; certificate second; k create secret generic packstation-local-key --from-file=local-key="$t/local-key"
+  k apply -f examples/postgres.yaml; k rollout status deployment/postgres --timeout 120s
   k exec -i deployment/postgres -- pg_restore --exit-on-error -U postgres -d packstation <"$t/packstation.dump"
-  once install restored,--yes
+  once install restored,--yes --timeout 30m; once upgrade block-user,owner
   k apply -f examples/volumes.yaml; k wait --for=condition=ready pod/volumes --timeout 60s
   k exec -i volumes -- tar -x -C /volumes <"$t/volumes.tar"
   k delete pod volumes )
-check "restore in a new namespace" restore; grep -A20 '^restore mode is on' "$t/out"
+check "restore in a new namespace, with new passwords and the old local-key" restore; grep -A20 '^restore mode is on' "$t/out"
+[ "$(db -c "SELECT count(*) FROM users WHERE id = 'usr_owner' AND blocked_at IS NOT NULL")" = 1 ] && ok "the former admin is blocked" || bad "the former admin is blocked"
 [ -z "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" ] && ok "Packstation is still stopped" || bad "Packstation is still stopped"
 check "helm upgrade" install upgrade; check "ready" ready
 [ "$(ca)" = "$first" ] && ok "the CA is the same" || bad "the CA is the same"
