@@ -308,7 +308,7 @@ kubectl logs job/packstation-command
 helm upgrade packstation charts/packstation -f values.yaml
 ```
 
-The last line starts Packstation again. Always use `-f values.yaml`: without it, Helm keeps `command` and runs it again. If a command can take longer than 5 minutes, add `--timeout 30m`, or Helm fails while the Job goes on. Don't run `init` like this, because the setup code would be in the log.
+The last line starts Packstation again. The command can start before a running Packstation has stopped. Before `restored`, stop it with `kubectl scale deployment/packstation --replicas 0`. Always use `-f values.yaml`: without it, Helm keeps `command` and runs it again. If a command can take longer than 5 minutes, add `--timeout 30m`, or Helm fails while the Job goes on. Don't run `init` like this, because the setup code would be in the log.
 
 ### Update and uninstall
 
