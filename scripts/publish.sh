@@ -18,9 +18,11 @@ for chart in packstation packstation-worker; do
     tar -xzf "$t/$chart-$version.tgz" -C "$t/new"; mkdir -p "$t/old/files"; tar -xzf "$t/old/$chart-$version.tgz" -C "$t/old/files"
     diff -r "$t/old/files/$chart" "$t/new/$chart" >&2 || { echo "$chart $version exists already, with other content" >&2; exit 1; }
     echo "$chart $version exists already, with the same content"
-  else
+  elif grep -q "/$chart:$version: not found\$" "$t/out"; then
     helm push "$t/$chart-$version.tgz" "$to" "$@" >"$t/out" 2>&1 || { cat "$t/out" >&2; exit 1; }
     echo "$chart $version pushed"
+  else # the version may be there: a push would replace it
+    cat "$t/out" >&2; echo "cannot find out whether $chart $version exists already" >&2; exit 1
   fi
   digest=$(sed -n 's/^Digest: *//p' "$t/out"); [ -n "$digest" ] || { cat "$t/out" >&2; exit 1; }
   echo "$chart=$digest" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
