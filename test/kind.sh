@@ -68,6 +68,13 @@ k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep
 check "the setup page through port-forward" curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/setup
 first=$(ca); echo "CA: ${first:0:12}"
 
+say "Pod Security"
+k run root --restart Never --image $BUSYBOX --command -- true >/dev/null
+kubectl label --dry-run=server --overwrite namespace packstation pod-security.kubernetes.io/enforce=restricted >"$t/restricted" 2>&1; cat "$t/restricted"
+check "a pod that runs as root breaks the level restricted (control)" grep -q '^Warning: root' "$t/restricted"
+if grep -q '^Warning: packstation' "$t/restricted"; then bad "Packstation does not"; else ok "Packstation does not"; fi
+k delete pod root >/dev/null
+
 say "NetworkPolicies"
 check "another namespace reaches the pages" opens web other a=b packstation.packstation 443
 refused "another namespace does not reach the port for workers" opens w1 other a=b packstation-internal.packstation 9443
@@ -111,7 +118,7 @@ check "helm install" install install; check "ready" ready
 say "a lost CA"
 k exec deployment/postgres -- psql -q -U postgres packstation -c "INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_TEST', 'worker', 'test', '{clamav}', now())" || bad "register a worker"
 stop >/dev/null; volume packstation-keys 'mv /v/ca.pem /v/lost'; k scale deployment/packstation --replicas 1 >/dev/null
-check "with a worker and without its CA, it does not start and says why" says ca 'ca.pem is missing, but workers are registered'
+check "with a worker and without its CA, it does not start, and the log contains the reason" says ca 'ca.pem is missing, but workers are registered'
 stop >/dev/null
 job=$(helm get values packstation -n packstation -o yaml | helm template packstation charts/packstation -f - --set-json 'command=["ca", "replace"]' -s templates/command.yaml | k create -f - -o name)
 check "the Job for ca replace" k wait --for=condition=complete "$job" --timeout 60s; k logs "$job"

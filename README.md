@@ -4,7 +4,7 @@ Helm charts for [Packstation](https://github.com/packstation/packstation), a sec
 
 | Chart | Installs |
 |---|---|
-| [packstation](charts/packstation) | The Central Packstation, once |
+| [packstation](charts/packstation) | Central Packstation, once |
 | `packstation-worker` | Planned: a worker with ClamAV, once for each worker |
 
 > [!NOTE]
@@ -252,6 +252,8 @@ kubectl wait --for=condition=complete job/repair-volumes
 kubectl delete job repair-volumes
 ```
 
+The Job runs as root. If the namespace enforces the Pod Security level `restricted`, an admin has to allow root there until the Job has finished. Packstation itself runs with `restricted`.
+
 If `ca.pem` is missing but workers are registered, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, run `restored --yes` before you start Packstation. See [Restore](https://packstation.github.io/packstation/deployment#restore).
 
 ### Run a command
@@ -271,7 +273,7 @@ kubectl scale deployment/packstation --replicas 1
 
 ### Update and uninstall
 
-`helm upgrade` updates the tables before Packstation starts. Update the Central Packstation first, then the workers.
+`helm upgrade` updates the tables before Packstation starts. Update Central Packstation first, then the workers.
 
 `helm uninstall` keeps the volumes, and an installation with the same name uses them again. If you delete the namespace, the volumes are deleted too. To delete only the files and the CA for good:
 
