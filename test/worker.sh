@@ -93,6 +93,7 @@ say "backup and restore, as in the README"
 check "ada sets up the account" sets_up
 check "ada is a releaser" k exec deployment/packstation -- packstation grant --role releaser --user "$(db -c "SELECT id FROM users WHERE subject = 'ada'")"
 check "ada signs in" signs_in
+k rollout restart deployment/packstation >/dev/null; check "restart" ready; check "the pages" reachable; check "ada signs in again" signs_in
 file=$(db -c "SELECT id FROM submissions WHERE filename = 'normal.txt'")
 releases() { local e; e=$(ada GET "submissions/$file" | grep -o 'evl_[A-Za-z0-9]*' | head -1)
   ada POST "submissions/$file/release" -d "{\"evaluation_id\": \"$e\", \"audience\": {\"uploader\": true}, \"reason\": \"test\"}" || { ada GET "submissions/$file"; return 1; }
@@ -103,19 +104,18 @@ backup() ( set -e; umask 077
   k exec deployment/postgres -- pg_dump -Fc -U postgres packstation >"$t/packstation.dump"
   k apply -f examples/volumes.yaml; k wait --for=condition=ready pod/volumes --timeout 60s
   k exec volumes -- tar -c -C /volumes --exclude lost+found keys quarantine release >"$t/volumes.tar"
-  k delete pod volumes
-  k get secret packstation-local-key -o jsonpath='{.data.local-key}' | base64 -d >"$t/local-key" )
+  k delete pod volumes )
 check "backup while Packstation runs" backup; tar -tf "$t/volumes.tar" | head -20
 kubectl delete namespace packstation >/dev/null; kubectl create namespace packstation >/dev/null
 restore() ( set -e
-  passwords; certificate second; k create secret generic packstation-local-key --from-file=local-key="$t/local-key"
+  passwords; certificate second
   k apply -f examples/postgres.yaml; k rollout status deployment/postgres --timeout 120s
   k exec -i deployment/postgres -- pg_restore --exit-on-error -U postgres -d packstation <"$t/packstation.dump"
   once install restored,--yes --timeout 30m; once upgrade block-user,owner
   k apply -f examples/volumes.yaml; k wait --for=condition=ready pod/volumes --timeout 60s
   k exec -i volumes -- tar -x -C /volumes <"$t/volumes.tar"
   k delete pod volumes )
-check "restore in a new namespace, with new passwords and the old local-key" restore; grep -A20 '^restore mode is on' "$t/out"
+check "restore in a new namespace, with new passwords" restore; grep -A20 '^restore mode is on' "$t/out"
 [ "$(db -c "SELECT count(*) FROM users WHERE id = 'usr_owner' AND blocked_at IS NOT NULL")" = 1 ] && ok "the former admin is blocked" || bad "the former admin is blocked"
 [ -z "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" ] && ok "Packstation is still stopped" || bad "Packstation is still stopped"
 check "helm upgrade" install upgrade; check "ready" ready
@@ -128,4 +128,11 @@ downloads >"$t/out" 2>&1; grep -q release_paused "$t/out" && ok "the release is 
 check "ada confirms it" ada POST "releases/$release/confirm" -d '{}'; check "the file is the same" downloads
 check "the worker connects without a new join token" uses "$(date -u -d '+1 minute' +%FT%TZ)"
 check "and scans a new file" scanned after.txt "after the restore" CLEAN PENDING_RELEASE
+
+say "the key for local users in a Secret"
+volume packstation-keys 'cat /v/local.key' >"$t/local-key" 2>/dev/null; k create secret generic packstation-local-key --from-file=local-key="$t/local-key" >/dev/null
+stop >/dev/null; volume packstation-keys 'rm /v/local.key' >/dev/null
+check "helm upgrade" install upgrade --set secrets.localKey=packstation-local-key; check "ready" ready; check "the pages" reachable; check "ada signs in with the same key" signs_in
+[ "$(volume packstation-keys 'ls /v')" = ca.pem ] && ok "no other key was created" || bad "no other key was created"
+check "helm upgrade without the Secret" install upgrade; check "it does not start with another key" says ca 'local.key is missing, but local users have an authenticator app'
 end

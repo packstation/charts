@@ -34,7 +34,6 @@ NetworkPolicies protect Packstation and its database. They only work if the netw
       --from-literal=password="$runtime" \
       --from-literal=migration-url="postgres://packstation_owner:$owner@postgres/packstation?sslmode=disable" \
       --from-literal=url="postgres://packstation:$runtime@postgres/packstation?sslmode=disable"
-    kubectl create secret generic packstation-local-key --from-literal=local-key="$(openssl rand -base64 32)"
     ```
 
 2. **Create a certificate** for `localhost`. Your browser will warn you about it:
@@ -162,12 +161,11 @@ Write each value into a file, so that it is not in the history of your shell. Th
 
 ```bash
 kubectl create secret generic packstation-database --from-file=url --from-file=migration-url
-kubectl create secret generic packstation-local-key --from-file=local-key
 kubectl create secret generic packstation-oidc --from-file=client-secret
 kubectl create secret generic packstation-quarantine-s3 --from-file=access-key --from-file=secret-key
 ```
 
-`openssl rand -base64 32 > local-key` creates the key for local users. Delete the files afterwards. You can also use a tool such as External Secrets, if it creates Secrets with the same keys.
+Delete the files afterwards. You can also use a tool such as External Secrets, if it creates Secrets with the same keys.
 
 For [additional identity providers](https://packstation.github.io/packstation/sign-in#several-identity-providers), set the Secret for each `id`. The chart sets `clientSecretFile`:
 
@@ -311,13 +309,19 @@ secrets:
 
 ### Backup
 
-Back up the database first, then both stores and the volume `packstation-keys`. It contains the CA for workers, which Packstation creates at the first start. Keep the value of `packstation-local-key` in another place than the database: together they contain the second factor of every local user. To copy the volumes with `kubectl`, use the pod in [volumes.yaml](examples/volumes.yaml).
+Back up the database first, then both stores and the volume `packstation-keys`. It contains the CA for workers (`ca.pem`) and the key for local users (`local.key`), which Packstation creates at the first start. To copy the volumes with `kubectl`, use the pod in [volumes.yaml](examples/volumes.yaml).
+
+> [!WARNING]
+> Keep the backup of `packstation-keys` in another place than the one of the database. Together they contain the second factor of every local user.
+
+**To keep the key in a Secret instead,** create one with the key `local-key`, for example from `openssl rand -base64 32`, and set `secrets.localKey` before the first start. Then it is not in the backup of the volume. Save it separately.
 
 | What happened | What to do |
 |---|---|
 | The pod moved, or you ran `helm upgrade` | Nothing |
-| The cluster was rebuilt, or the file `ca.pem` was deleted | Restore the backup |
+| The cluster was rebuilt, or a file in `packstation-keys` was deleted | Restore the backup |
 | The CA was stolen, or there is no backup of it | Run `ca replace`, see below. Then every worker has to join again. |
+| There is no backup of `local.key` | Every local user needs a new setup code, see [If the key is lost](https://packstation.github.io/packstation/sign-in#if-the-key-is-lost) |
 
 **After you restore volumes,** other users can often read the files, and Packstation refuses them. Its log then contains the path and `other users can read`. Repair the volumes while Packstation is stopped:
 
@@ -329,7 +333,7 @@ kubectl delete job repair-volumes
 
 The Job runs as root. If the namespace enforces the Pod Security level `restricted`, an admin has to allow root there until the Job has finished. Packstation itself runs with `restricted`.
 
-If `ca.pem` is missing but workers are registered, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, install Packstation with `--set 'command={restored,--yes}'` first. See [Restore](https://packstation.github.io/packstation/deployment#restore).
+If `ca.pem` is missing but workers are registered, or `local.key` is missing but local users have an authenticator app, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, install Packstation with `--set 'command={restored,--yes}'` first. See [Restore](https://packstation.github.io/packstation/deployment#restore).
 
 ### Run a command
 
@@ -347,7 +351,7 @@ The last line starts Packstation again. The command can start before a running P
 
 `helm upgrade` updates the tables before Packstation starts. Update Central Packstation first, then the workers.
 
-`helm uninstall` keeps the volumes, and an installation with the same name uses them again. If you delete the namespace, the volumes are deleted too. To delete only the files and the CA for good:
+`helm uninstall` keeps the volumes, and an installation with the same name uses them again. If you delete the namespace, the volumes are deleted too. To delete only the files, the CA and the key for good:
 
 ```bash
 kubectl delete pvc packstation-keys packstation-quarantine packstation-release

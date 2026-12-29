@@ -45,7 +45,7 @@ capabilities: {drop: [ALL]}
   "database.migrationUrl" "Use secrets.database."
   "auth.oidc.clientSecret" "Use secrets.oidcClient."
   "auth.oidc.clientSecretFile" "Use secrets.oidcClient."
-  "auth.local.keyFile" "Use secrets.localKey."
+  "auth.local.keyFile" "The chart sets it. Use secrets.localKey for a key of your own."
   "storage.quarantine.path" "The chart sets it. Use storage.quarantine."
   "storage.release.path" "The chart sets it. Use storage.release."
   "storage.quarantine.s3.accessKey" "Use secrets.quarantineS3."
@@ -71,7 +71,6 @@ capabilities: {drop: [ALL]}
 {{- if not (has $id $ids) }}{{ fail (printf "secrets.additionalProviders: there is no provider %q in config.auth.additionalProviders." $id) }}{{ end -}}
 {{- end -}}
 {{- if not .Values.secrets.database }}{{ fail "secrets.database is missing: the name of a Secret with the keys url and migration-url." }}{{ end -}}
-{{- if and (eq (include "packstation.config" (list . "auth" "local" "enabled")) "true") (not .Values.secrets.localKey) }}{{ fail "secrets.localKey is missing: config.auth.local.enabled needs a Secret with the key local-key." }}{{ end -}}
 {{- range $store := list "quarantine" "release" -}}
 {{- $secret := get $.Values.secrets (printf "%sS3" $store) -}}
 {{- $s3 := include "packstation.config" (list $ "storage" $store "s3") -}}
