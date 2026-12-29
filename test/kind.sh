@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm, openssl and curl.
+# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm, openssl, python3 and curl.
 #
 #   test/kind.sh                                        with the published image of the chart
 #   IMAGE=localhost/packstation:trial test/kind.sh      with a local image
@@ -25,6 +25,7 @@ gone() { k wait --for=delete pod -l app.kubernetes.io/instance=packstation --tim
 stop() { k scale deployment/packstation --replicas 0 && gone; }
 start() { k scale deployment/packstation --replicas 1 && ready "$@"; }
 install() { helm "$1" packstation charts/packstation -n packstation -f examples/trial.yaml --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} "${@:2}"; }
+once() { install "$1" --set "command={$2}" && k logs job/packstation-command; } # install or upgrade, command
 ended() { # namespace, pod: waits for its end and removes it. 0: it was successful, 1: it was not, 2: it has not ended
   local phase=; for _ in $(seq 60); do phase=$(kubectl -n "$1" get pod "$2" -o jsonpath='{.status.phase}'); case $phase in Succeeded | Failed) break ;; esac; sleep 1; done
   kubectl -n "$1" logs "$2"; kubectl -n "$1" delete pod "$2" --wait >/dev/null
@@ -41,6 +42,19 @@ forwards() { # connects port 18443 with the pod that runs now. It waits for the 
   k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5; }
 certificate() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=$1" -addext subjectAltName=DNS:localhost -keyout "$t/tls.key" -out "$t/tls.crt" 2>/dev/null
   k create secret tls packstation-tls --cert "$t/tls.crt" --key "$t/tls.key" --dry-run=client -o yaml | k apply -f - >/dev/null; }
+
+db() { k exec -i deployment/postgres -- psql -qtA -v ON_ERROR_STOP=1 -U postgres packstation "$@"; }
+reachable() { for _ in $(seq 10); do forwards; curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/readyz && return; done; return 1; }
+field() { grep -o "\"$1\": *\"[^\"]*\"" | head -1 | cut -d'"' -f4; }
+otp() { python3 -c 'import base64, hmac, struct, sys, time
+h = hmac.digest(base64.b32decode(sys.argv[1].replace(" ", "")), struct.pack(">Q", int(time.time()) // 30), "sha1"); o = h[19] & 15
+print("%06d" % ((int.from_bytes(h[o:o + 4], "big") & 0x7fffffff) % 10**6))' "$1"; }
+ada() { # method, path: a request of the first admin in a browser
+  curl -sS --fail-with-body --cacert "$t/tls.crt" -b "$t/ada" -c "$t/ada" -H 'Origin: https://localhost:8443' -H 'Content-Type: application/json' -X "$1" "https://localhost:18443/api/v1/$2" "${@:3}"; }
+sets_up() { secret=$(ada POST setup -d "{\"setup_code\": \"$setup\"}" | field secret); [ -n "$secret" ] &&
+  ada POST setup/finish -d "{\"setup_code\": \"$setup\", \"password\": \"a password for the test\", \"code\": \"$(otp "$secret")\"}"; }
+signs_in() { sleep $((31 - $(date +%s) % 30)) # each code works once
+  ada POST session -d "{\"username\": \"ada\", \"password\": \"a password for the test\", \"code\": \"$(otp "$secret")\"}"; }
 
 say "cluster"
 kind create cluster -q --name $C --image $NODE --wait 120s || exit
@@ -67,6 +81,7 @@ check "the database starts" k rollout status deployment/postgres --timeout 180s
 check "helm install" install install
 check "Packstation is ready" ready
 check "the first admin" k exec deployment/packstation -- packstation init --admin-user ada
+setup=$(sed -n 's/^setup code: //p' "$t/out")
 forwards
 check "the setup page through port-forward" curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/setup
 first=$(ca); echo "CA: ${first:0:12}"
@@ -143,11 +158,10 @@ SQL
   # A service account uploads two files. The second one is the EICAR test file, in two parts so that virus scanners leave this file alone.
   token=pks_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
   check "a service account with a token" k exec deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation -c "
-INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test');
-INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) SELECT 'usr_test', '{}', ARRAY[id] FROM users WHERE issuer = 'local';
+INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test'), ('usr_owner', 'local', 'owner', 'owner');
+INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) VALUES ('usr_test', '{}', '{usr_owner}');
 INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_test');
 INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"
-  reachable() { for _ in $(seq 10); do forwards; curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/readyz && return; done; return 1; }
   check "the pages after the upgrade" reachable
   api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
   scanned() { # name, content, result
@@ -170,6 +184,53 @@ INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, crea
   check "after a restart, the scanner works" works "$begin"
 fi
 
+say "backup and restore, as in the README"
+# With a worker, there is a file that ada released before the backup.
+check "the pages" reachable; check "ada sets up the account" sets_up
+if [ "$WORKER" = yes ]; then
+  check "ada is a releaser" k exec deployment/packstation -- packstation grant --role releaser --user "$(db -c "SELECT id FROM users WHERE subject = 'ada'")"
+  check "ada signs in" signs_in
+  file=$(db -c "SELECT id FROM submissions WHERE filename = 'normal.txt'")
+  releases() { local e; e=$(ada GET "submissions/$file" | grep -o 'evl_[A-Za-z0-9]*' | head -1)
+    ada POST "submissions/$file/release" -d "{\"evaluation_id\": \"$e\", \"audience\": {\"uploader\": true}, \"reason\": \"test\"}" || return
+    for _ in $(seq 30); do release=$(ada GET "submissions/$file" | field release_id); [ -z "$release" ] || return 0; sleep 1; done; ada GET "submissions/$file"; return 1; }
+  downloads() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" "https://localhost:18443/api/v1/releases/$release/content" >"$t/got" || { cat "$t/got"; return 1; }; [ "$(cat "$t/got")" = "nothing to see here" ]; }
+  check "ada releases the normal file" releases; check "the service account downloads it" downloads
+fi
+backup() ( set -e; umask 077
+  k exec deployment/postgres -- pg_dump -Fc -U postgres packstation >"$t/packstation.dump"
+  k apply -f examples/volumes.yaml; k wait --for=condition=ready pod/volumes --timeout 60s
+  k exec volumes -- tar -c -C /volumes --exclude lost+found keys quarantine release >"$t/volumes.tar"
+  k delete pod volumes
+  k get secret packstation-database packstation-local-key packstation-tls -o yaml >"$t/secrets.yaml" )
+check "backup while Packstation runs" backup; tar -tf "$t/volumes.tar" | head -20
+kubectl delete namespace packstation >/dev/null; kubectl create namespace packstation >/dev/null
+restore() ( set -e
+  python3 - "$t/secrets.yaml" <<'P'
+import re, sys
+s = open(sys.argv[1]).read(); open(sys.argv[1], "w").write(re.sub(r"(?m)^    (uid|resourceVersion|creationTimestamp): .*\n", "", s))
+P
+  k apply -f "$t/secrets.yaml" -f examples/postgres.yaml; k rollout status deployment/postgres --timeout 120s
+  k exec -i deployment/postgres -- pg_restore --exit-on-error -U postgres -d packstation <"$t/packstation.dump"
+  once install restored,--yes
+  k apply -f examples/volumes.yaml; k wait --for=condition=ready pod/volumes --timeout 60s
+  k exec -i volumes -- tar -x -C /volumes <"$t/volumes.tar"
+  k delete pod volumes )
+check "restore in a new namespace" restore; grep -A20 '^restore mode is on' "$t/out"
+[ -z "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" ] && ok "Packstation is still stopped" || bad "Packstation is still stopped"
+check "helm upgrade" install upgrade; check "ready" ready
+[ "$(ca)" = "$first" ] && ok "the CA is the same" || bad "the CA is the same"
+check "the pages" reachable; check "ada signs in with the old password" signs_in
+at=$(ada GET restore | field restored_at); [ -n "$at" ] && ok "restore mode is on" || bad "restore mode is on"
+if [ "$WORKER" = yes ]; then refused "nobody can download in restore mode" curl -sS -o /dev/null --fail --cacert "$t/tls.crt" -H "Authorization: Bearer $token" "https://localhost:18443/api/v1/releases/$release/content"; fi
+check "ada ends restore mode" ada POST restore/finish -d "{\"restored_at\": \"$at\"}"
+if [ "$WORKER" = yes ]; then
+  downloads >"$t/out" 2>&1; grep -q release_paused "$t/out" && ok "the release is paused" || { bad "the release is paused"; cat "$t/out"; }
+  check "ada confirms it" ada POST "releases/$release/confirm" -d '{}'; check "the file is the same" downloads
+  check "the worker connects without a new join token" uses "$(date -u -d '+1 minute' +%FT%TZ)"
+  check "and scans a new file" scanned after.txt "after the restore" CLEAN
+fi
+
 say "uninstall and install again"
 helm uninstall packstation -n packstation >/dev/null; gone >/dev/null
 check "the volumes are still there" k get pvc packstation-keys packstation-quarantine packstation-release
@@ -181,10 +242,8 @@ say "a lost CA"
 k exec deployment/postgres -- psql -q -U postgres packstation -c "INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_TEST', 'worker', 'test', '{clamav}', now())" || bad "register a worker"
 stop >/dev/null; volume packstation-keys 'mv /v/ca.pem /v/lost'; k scale deployment/packstation --replicas 1 >/dev/null
 check "with a worker and without its CA, it does not start, and the log contains the reason" says ca 'ca.pem is missing, but workers are registered'
-stop >/dev/null
-job=$(helm get values packstation -n packstation -o yaml | helm template packstation charts/packstation -f - --set-json 'command=["ca", "replace"]' -s templates/command.yaml | k create -f - -o name)
-check "the Job for ca replace" k wait --for=condition=complete "$job" --timeout 60s; k logs "$job"
-check "ready with the new CA" start
+check "helm upgrade with the command ca replace" once upgrade ca,replace; grep '^created' "$t/out"
+check "helm upgrade" install upgrade; check "ready with the new CA" ready
 [ "$(ca)" != "$first" ] && ok "it is another CA" || bad "it is another CA"
 kill $forward 2>/dev/null
 echo; [ $failed = 0 ] && echo "all passed (${SECONDS}s)" || { echo "something failed (${SECONDS}s)"; k get pods,events | tail -30; }

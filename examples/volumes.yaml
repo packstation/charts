@@ -1,0 +1,39 @@
+# A pod with the volumes of Packstation, to copy their files with kubectl, see "Backup" in the README.
+# If a store is an S3 bucket, remove its volume here.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: volumes
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 0
+  securityContext: # as Packstation, so that it can read the files later
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  affinity: # most volumes can only be used on one node at a time
+    podAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector: {matchLabels: {app.kubernetes.io/name: packstation, app.kubernetes.io/instance: packstation}}
+  containers:
+    - name: volumes
+      image: docker.io/library/busybox:1.37
+      command: [sleep, "86400"]
+      securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {memory: 256Mi}}
+      volumeMounts:
+        - {name: keys, mountPath: /volumes/keys}
+        - {name: quarantine, mountPath: /volumes/quarantine}
+        - {name: release, mountPath: /volumes/release}
+  volumes:
+    - {name: keys, persistentVolumeClaim: {claimName: packstation-keys}}
+    - {name: quarantine, persistentVolumeClaim: {claimName: packstation-quarantine}}
+    - {name: release, persistentVolumeClaim: {claimName: packstation-release}}
