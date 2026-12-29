@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "packstation.name" . }}
+  labels: {{- include "packstation.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: {{- include "packstation.selector" . | nindent 4 }}
+  ports:
+    - {name: {{ ternary "https" "http" (not (empty .Values.tls.secret)) }}, port: {{ ternary 443 80 (not (empty .Values.tls.secret)) }}, targetPort: web}
+---
+# Separate from the Service above, so that a load balancer for users never opens the port for workers.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "packstation.name" . }}-workers
+  labels: {{- include "packstation.labels" . | nindent 4 }}
+  {{- with .Values.workers.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.workers.service.type }}
+  selector: {{- include "packstation.selector" . | nindent 4 }}
+  ports:
+    - {name: workers, port: 9443, targetPort: workers}

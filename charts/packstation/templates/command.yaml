@@ -1,0 +1,29 @@
+{{- /* One command while Packstation is stopped, see "Run a command" in the README */ -}}
+{{- if .Values.command }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: {{ include "packstation.name" . }}-command-
+  labels: {{- include "packstation.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0 # a second try could do it twice
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: # without the ones of the Service
+        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/instance: {{ .Release.Name }}-command
+    spec:
+      {{- include "packstation.pod" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: packstation
+          image: {{ include "packstation.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{- toYaml .Values.command | nindent 12 }}
+          env: {{- include "packstation.env" . | nindent 12 }}
+          securityContext: {{- include "packstation.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts: {{- include "packstation.mounts" . | nindent 12 }}
+      volumes: {{- include "packstation.volumes" . | nindent 8 }}
+{{- end }}

@@ -1,0 +1,20 @@
+{{- range $volume := list "keys" "quarantine" "release" }}
+{{- $s3 := and (ne $volume "keys") (get $.Values.secrets (printf "%sS3" $volume)) }}
+{{- $settings := get $.Values.storage $volume }}
+{{- if not (or $s3 $settings.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "packstation.name" $ }}-{{ $volume }}
+  labels: {{- include "packstation.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $.Values.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: {requests: {storage: {{ $settings.size }}}}
+{{- end }}
+{{- end }}

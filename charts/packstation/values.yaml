@@ -1,0 +1,91 @@
+# Settings of Packstation, written as in packstation.yaml:
+# https://packstation.github.io/packstation/configuration
+# The chart sets the addresses, directories and secrets itself, and tells you if you set one of them here.
+config: {}
+#  ui:
+#    publicUrl: https://packstation.example.org
+#  auth:
+#    local:
+#      enabled: true
+
+# Names of Secrets that you have created. The guide has the commands.
+secrets:
+  database: "" # required. Keys: url, migration-url
+  localKey: "" # for auth.local. Key: local-key
+  oidcClient: "" # for auth.oidc.clientId. Key: client-secret
+  additionalProviders: {} # the id of a provider and its Secret, for example partner: packstation-partner. Key: client-secret
+  quarantineS3: "" # for storage.quarantine.s3. Keys: access-key, secret-key
+  releaseS3: "" # for storage.release.s3. Keys: access-key, secret-key
+
+# TLS in Packstation. Without it, you need an Ingress or another proxy, and config.trustedProxies.
+tls:
+  secret: "" # Keys: tls.crt, tls.key
+  issuerRef: {} # cert-manager creates the Secret, for example {name: company, kind: ClusterIssuer}
+
+# CAs of your company, for the identity provider, S3 and the database. Each entry is {secret: NAME} or {configMap: NAME}.
+# The files are in /etc/packstation/ca/NAME, for example for sslrootcert in the URL of the database.
+trustedCAs: []
+
+service:
+  type: ClusterIP
+  annotations: {}
+
+# The host comes from config.ui.publicUrl.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  tlsSecret: ""
+
+# Workers connect to port 9443, which has a Service of its own. It is closed until you allow them here.
+workers:
+  namespaces: [] # in this cluster
+  networks: [] # in other clusters, for example 10.20.0.0/16
+  service:
+    type: ClusterIP
+    annotations: {}
+
+# helm uninstall keeps the volumes. With an S3 bucket in config.storage, a store needs no volume.
+storage:
+  className: "" # for all volumes. Empty: the default of the cluster
+  keys: # the CA for workers. Include this volume in your backup
+    size: 1Gi
+    existingClaim: ""
+  quarantine:
+    size: 50Gi
+    existingClaim: ""
+  release:
+    size: 50Gi
+    existingClaim: ""
+
+# Metrics for Prometheus on port 9090. The port has no sign-in.
+metrics:
+  enabled: false
+  namespaces: [] # that can reach the port
+
+networkPolicy:
+  enabled: true
+  # Who can reach the pages and the API, as in "from" of a NetworkPolicy. Empty: everybody. Required without TLS in Packstation.
+  from: []
+  # What Packstation can reach, as in "egress" of a NetworkPolicy. DNS is always open.
+  egress:
+    - ports: [{port: 5432}] # PostgreSQL
+    - ports: [{port: 443}] # identity provider and S3
+
+image:
+  repository: ghcr.io/packstation/packstation
+  tag: "" # Empty: the version of the chart
+  digest: "" # sha256:..., used instead of the tag
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "2", memory: 1Gi}
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Not for an installation: one command while Packstation is stopped, see "Run a command" in the README.
+command: []

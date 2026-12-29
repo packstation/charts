@@ -1,0 +1,71 @@
+{{- $name := include "packstation.name" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "packstation.labels" . | nindent 4 }}
+spec:
+  # Packstation supports one instance for now. Two at the same time would also share the volumes.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "packstation.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "packstation.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+        {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      {{- include "packstation.pod" . | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # Creates or updates the tables. Only this container gets the password of the owner of the database.
+        - name: migrate
+          image: {{ include "packstation.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrate]
+          env:
+            - {name: PACKSTATION_DATABASE_URL_FILE, value: /run/secrets/database/url}
+            - {name: PACKSTATION_DATABASE_MIGRATION_URL_FILE, value: /run/secrets/database-owner/migration-url}
+            {{- with include "packstation.caEnv" . }}{{ . | trim | nindent 12 }}{{ end }}
+          securityContext: {{- include "packstation.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: database, mountPath: /run/secrets/database, readOnly: true}
+            - {name: database-owner, mountPath: /run/secrets/database-owner, readOnly: true}
+            {{- with include "packstation.caMounts" . }}{{ . | trim | nindent 12 }}{{ end }}
+        # Creates the CA for workers at the first start, and keeps it later.
+        - name: ca
+          image: {{ include "packstation.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [ca, create]
+          env: {{- include "packstation.env" . | nindent 12 }}
+          securityContext: {{- include "packstation.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts: {{- include "packstation.mounts" . | nindent 12 }}
+      containers:
+        - name: packstation
+          image: {{ include "packstation.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve]
+          env: {{- include "packstation.env" . | nindent 12 }}
+          ports:
+            - {name: web, containerPort: 8443}
+            - {name: workers, containerPort: 9443}
+            {{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: 9090}
+            {{- end }}
+          livenessProbe:
+            httpGet: {path: /healthz, port: web, scheme: {{ ternary "HTTPS" "HTTP" (not (empty .Values.tls.secret)) }}}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: {path: /readyz, port: web, scheme: {{ ternary "HTTPS" "HTTP" (not (empty .Values.tls.secret)) }}}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          securityContext: {{- include "packstation.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts: {{- include "packstation.mounts" . | nindent 12 }}
+      volumes: {{- include "packstation.volumes" . | nindent 8 }}
