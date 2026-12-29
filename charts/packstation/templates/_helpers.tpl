@@ -82,6 +82,12 @@ capabilities: {drop: [ALL]}
 {{- if not .Values.config.trustedProxies }}{{ fail "There is no TLS. Set tls.secret, or set config.trustedProxies to the network of your proxy, for example the pods of the Ingress controller." }}{{ end -}}
 {{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.from) }}{{ fail "networkPolicy.from is missing: without TLS in Packstation, only your proxy may reach it. Any other pod in config.trustedProxies could send a wrong client address." }}{{ end -}}
 {{- end -}}
+{{- $cas := list -}}
+{{- range .Values.trustedCAs -}}
+{{- $ca := .secret | default .configMap -}}
+{{- if has $ca $cas }}{{ fail (printf "trustedCAs: the name %q is there twice. Put all certificates into one key, one after the other, or use another name." $ca) }}{{ end -}}
+{{- $cas = append $cas $ca -}}
+{{- end -}}
 {{- if and (or .Values.ingress.enabled .Values.tls.issuerRef) (not (include "packstation.config" (list . "ui" "publicUrl"))) }}{{ fail "config.ui.publicUrl is missing: the host of the Ingress and of the certificate comes from it." }}{{ end -}}
 {{- end }}
 
