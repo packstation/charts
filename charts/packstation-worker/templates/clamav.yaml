@@ -1,0 +1,134 @@
+{{- $name := include "worker.name" . }}
+{{- $parallel := include "worker.parallel" . | int }}
+{{- $disk := printf "%dGi" (mul 4 (include "worker.threads" . | int)) }}
+# ClamAV reads files from people you may not trust, so it reaches nothing, and only the worker reaches it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-clamav
+  labels: {{- include "worker.labels" (list . "clamav") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "worker.selector" (list . "clamav") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "worker.labels" (list . "clamav") | nindent 8 }}
+      annotations:
+        checksum/config: {{ print (.Files.Get "files/clamd.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") (include "worker.threads" .) | sha256sum }}
+    spec:
+      {{- include "worker.pod" . | nindent 6 }}
+      enableServiceLinks: false
+      dnsPolicy: None
+      dnsConfig: {nameservers: [127.0.0.1]}
+      # Both pods use the volume with the signatures, and most volumes can only be on one node.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {{- include "worker.selector" (list . "signatures") | nindent 18 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: clamd
+          image: {{ .Values.clamav.image | quote }}
+          # After a crash, old files are left. When the disk is full, ClamAV can call an archive clean that it could not unpack.
+          # The other pod copies the signatures and the rules of Packstation.
+          command:
+            - sh
+            - -c
+            - |
+              rm -rf /var/log/clamav/*
+              until grep -qsx {{ include "worker.rules" . }} /var/lib/clamav/ready; do sleep 1; done
+              exec clamd --config-file=/etc/clamav/clamd.conf
+          env:
+            - {name: TMPDIR, value: /var/log/clamav}
+            - {name: TZ, value: UTC}
+          ports: [{containerPort: 3310}]
+          readinessProbe: {tcpSocket: {port: 3310}, periodSeconds: 5}
+          securityContext: {{- include "worker.securityContext" . | nindent 12 }}
+          resources:
+            {{- if .Values.clamav.resources }}
+            {{- toYaml .Values.clamav.resources | nindent 12 }}
+            {{- else }}
+            # See "Files at the same time" in the guide for workers.
+            requests: {cpu: 500m, memory: 3Gi, ephemeral-storage: {{ $disk }}}
+            limits: {memory: {{ index (dict "1" "4Gi" "2" "5Gi" "3" "6Gi" "4" "7Gi" "5" "9Gi" "6" "10Gi" "7" "11Gi" "8" "12Gi") (toString $parallel) }}}
+            {{- end }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/clamav/clamd.conf, subPath: clamd.conf, readOnly: true}
+            - {name: signatures, mountPath: /var/lib/clamav, readOnly: true}
+            - {name: scanning, mountPath: /var/log/clamav} # the files while they are scanned
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}-clamav}
+        - name: signatures
+          persistentVolumeClaim: {claimName: {{ $name }}-signatures}
+        - name: scanning
+          emptyDir: {sizeLimit: {{ $disk }}}
+---
+# Downloads the signatures for ClamAV. The only pod of a worker that reaches the internet.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-signatures
+  labels: {{- include "worker.labels" (list . "signatures") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "worker.selector" (list . "signatures") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "worker.labels" (list . "signatures") | nindent 8 }}
+      annotations:
+        checksum/config: {{ print (.Files.Get "files/freshclam.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") | sha256sum }}
+    spec:
+      {{- include "worker.pod" . | nindent 6 }}
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # A new volume gets the signatures of the image, so that ClamAV does not have to wait for the download.
+        - name: copy
+          image: {{ .Values.clamav.image | quote }}
+          command:
+            - sh
+            - -ec
+            - |
+              ls /signatures/*.c[lv]d >/dev/null 2>&1 || cp /var/lib/clamav/*.c[lv]d /signatures/
+              cp /etc/clamav/rules/packstation.* /signatures/
+              echo {{ include "worker.rules" . }} > /signatures/ready
+          securityContext: {{- include "worker.securityContext" . | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: rules, mountPath: /etc/clamav/rules, readOnly: true}
+            - {name: signatures, mountPath: /signatures}
+      containers:
+        - name: freshclam
+          image: {{ .Values.clamav.image | quote }}
+          command: [freshclam, --daemon, --foreground, --stdout, --config-file=/etc/clamav/freshclam.conf]
+          securityContext: {{- include "worker.securityContext" . | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 2Gi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/clamav/freshclam.conf, subPath: freshclam.conf, readOnly: true}
+            - {name: signatures, mountPath: /var/lib/clamav}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}-clamav, items: [{key: freshclam.conf, path: freshclam.conf}]}
+        - name: rules
+          configMap: {name: {{ $name }}-clamav, items: [{key: packstation.ldb, path: packstation.ldb}, {key: packstation.yar, path: packstation.yar}]}
+        - name: signatures
+          persistentVolumeClaim: {claimName: {{ $name }}-signatures}

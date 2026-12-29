@@ -1,0 +1,24 @@
+{{- include "worker.validate" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "worker.name" . }}
+  labels: {{- include "worker.labels" (list . "worker") | nindent 4 }}
+data:
+  packstation.yaml: |
+    {{- toYaml .Values.config | nindent 4 }}
+---
+# From the directory deploy of Packstation, see files/README.md
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "worker.name" . }}-clamav
+  labels: {{- include "worker.labels" (list . "clamav") | nindent 4 }}
+data:
+  clamd.conf: |
+    {{- regexReplaceAll "(?m)^MaxThreads .*$" (required "files/clamd.conf is missing" (.Files.Get "files/clamd.conf")) (printf "MaxThreads %s" (include "worker.threads" .)) | nindent 4 }}
+  freshclam.conf: |
+    {{- .Files.Get "files/freshclam.conf" | nindent 4 }}
+binaryData: # exactly as they are
+  packstation.ldb: {{ .Files.Get "files/packstation.ldb" | b64enc }}
+  packstation.yar: {{ .Files.Get "files/packstation.yar" | b64enc }}

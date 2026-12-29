@@ -1,0 +1,14 @@
+{{- range $volume := list "worker" "signatures" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "worker.name" $ }}-{{ $volume }}
+  labels: {{- include "worker.labels" (list $ $volume) | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $.Values.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: {requests: {storage: {{ (get $.Values.storage $volume).size }}}}
+{{- end }}

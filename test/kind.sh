@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm and openssl.
+# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm, openssl and curl.
 #
 #   test/kind.sh                                        with the published image of the chart
 #   IMAGE=localhost/packstation:trial test/kind.sh      with a local image
 #
-# ENGINE=docker for Docker, KEEP=1 keeps the cluster
+# ENGINE=docker for Docker, KEEP=1 keeps the cluster, WORKER=no leaves out the worker, which needs 5 GB of memory
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
-IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} C=packstation-test
+IMAGE=${IMAGE:-} ENGINE=${ENGINE:-podman} WORKER=${WORKER:-yes} C=packstation-test
 NODE=docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 BUSYBOX=docker.io/library/busybox:1.37
 [ "$ENGINE" = docker ] || export KIND_EXPERIMENTAL_PROVIDER=$ENGINE
-t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0
+t=$(mktemp -d) || exit; export KUBECONFIG=$t/kubeconfig; failed=0 forward=
 trap '[ -n "${KEEP:-}" ] || kind delete cluster -q --name $C; rm -rf "${t:?}"' EXIT
 trap 'exit 1' INT TERM
 k() { kubectl -n packstation "$@"; }
@@ -36,6 +36,9 @@ volume() { # claim, command: runs it as root on a volume
 ca() { volume packstation-keys 'sha256sum /v/ca.pem | cut -c1-64'; }
 says() { # container, text: waits until the log of the pod contains the text
   for _ in $(seq 40); do k logs -l app.kubernetes.io/instance=packstation -c "$1" --tail 20 2>/dev/null | tee "$t/log" | grep -q -- "$2" && return; sleep 1.5; done; cat "$t/log"; return 1; }
+forwards() { # connects port 18443 with the pod that runs now. It waits for the end of the last connection, which has the port.
+  [ -z "$forward" ] || { kill "$forward"; wait "$forward"; } 2>/dev/null
+  k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5; }
 certificate() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=$1" -addext subjectAltName=DNS:localhost -keyout "$t/tls.key" -out "$t/tls.crt" 2>/dev/null
   k create secret tls packstation-tls --cert "$t/tls.crt" --key "$t/tls.key" --dry-run=client -o yaml | k apply -f - >/dev/null; }
 
@@ -64,7 +67,7 @@ check "the database starts" k rollout status deployment/postgres --timeout 180s
 check "helm install" install install
 check "Packstation is ready" ready
 check "the first admin" k exec deployment/packstation -- packstation init --admin-user ada
-k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2
+forwards
 check "the setup page through port-forward" curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/setup
 first=$(ca); echo "CA: ${first:0:12}"
 
@@ -101,7 +104,7 @@ k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check 
 
 say "certificate and settings"
 certificate second
-served() { kill $forward 2>/dev/null; k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5; openssl s_client -connect localhost:18443 </dev/null 2>/dev/null | grep -q 'CN *= *second'; }
+served() { forwards; openssl s_client -connect localhost:18443 </dev/null 2>/dev/null | grep -q 'CN *= *second'; }
 renewed() { for _ in $(seq 50); do served && return; done; return 1; }
 check "a renewed certificate is used" renewed
 [ "$(k get pod -l app.kubernetes.io/instance=packstation -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')" = 0 ] && ok "without a restart" || bad "without a restart"
@@ -109,11 +112,61 @@ before=$(k get pod -l app.kubernetes.io/instance=packstation -o name)
 check "helm upgrade with another setting" install upgrade --set config.ui.timeZone=Europe/Berlin; check "ready" ready
 [ "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" != "$before" ] && ok "it started again" || bad "it started again"
 
+if [ "$WORKER" = yes ]; then
+  say "a worker"
+  w() { kubectl -n packstation-worker "$@"; }
+  joins() { # name of the worker: registers it as the page for workers does, and saves its join token
+    local token; token=pkj_$( { volume packstation-keys 'cat /v/ca.pem' | openssl x509 -outform DER | openssl dgst -sha256 -binary; openssl rand 32; } | base64 -w0 | tr '+/' '-_' | tr -d =)
+    k exec -i deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation <<SQL || return
+INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_$1', 'worker', '$1', '{clamav}', now());
+INSERT INTO join_tokens (hash, component_id, created_at, expires_at) VALUES (sha256('$token'), 'cmp_$1', now(), now() + interval '1 hour');
+SQL
+    w create secret generic packstation-join-token --from-literal=join-token="$token" >/dev/null; }
+  works() { for _ in $(seq 120); do w logs deployment/packstation-worker --since-time "$1" 2>/dev/null | grep -q 'the scanner works' && return; sleep 2; done; w get pods; w logs deployment/packstation-worker --tail 5; w logs deployment/packstation-worker-clamav --tail 5; return 1; }
+  used() { k exec deployment/postgres -- psql -qtA -U postgres packstation -c "SELECT count(*) FROM components WHERE id = 'cmp_first' AND used_at > '$1'" | grep -qx 1; }
+  uses() { for _ in $(seq 75); do used "$1" && return; sleep 2; done; w logs deployment/packstation-worker --tail 5; return 1; }
+  now() { date -u +%FT%TZ; }
+  begin=$(now); check "register a worker" joins first
+  check "helm install" helm install packstation-worker charts/packstation-worker -n packstation-worker --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} \
+    --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=packstation-join-token
+  check "the scanner works" works "$begin"
+  check "the worker uses its certificate" uses "$begin"
+  # A service account uploads two files. The second one is the EICAR test file, in two parts so that virus scanners leave this file alone.
+  token=pks_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
+  check "a service account with a token" k exec deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation -c "
+INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test');
+INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) SELECT 'usr_test', '{}', ARRAY[id] FROM users WHERE issuer = 'local';
+INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_test');
+INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"
+  reachable() { for _ in $(seq 10); do forwards; curl -sf --cacert "$t/tls.crt" -o /dev/null https://localhost:18443/readyz && return; done; return 1; }
+  check "the pages after the upgrade" reachable
+  api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
+  scanned() { # name, content, result
+    local id all; id=$(api POST "" -H 'Content-Type: application/json' -d "{\"filename\": \"$1\"}" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
+    [ -n "$id" ] && printf %s "$2" | api PUT "/$id/content" -H 'Content-Type: application/octet-stream' --data-binary @- || return
+    for _ in $(seq 60); do all=$(api GET "/$id/inspections"); grep -q '"verdict"' <<<"$all" && break; sleep 2; done
+    grep -q "\"verdict\": *\"$3\"" <<<"$all" || { echo "$all"; api GET "/$id"; return 1; }; }
+  check "a normal file is CLEAN" scanned normal.txt "nothing to see here" CLEAN
+  check "the EICAR test file is MALICIOUS" scanned eicar.txt 'X5O!P%@AP[4\PZX54(P^)7CC)7}$''EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' MALICIOUS
+  part() { echo "app.kubernetes.io/name=packstation-worker,app.kubernetes.io/instance=packstation-worker,app.kubernetes.io/component=$1"; }
+  web=$(k get service packstation -o jsonpath='{.spec.clusterIP}'); port=$(k get service packstation-internal -o jsonpath='{.spec.clusterIP}')
+  check "a pod without a policy reaches it by address (control)" opens n2 packstation-worker a=b "$port" 9443
+  refused "a pod like ClamAV does not, by address" opens n3 packstation-worker "$(part clamav)" "$port" 9443
+  refused "a pod like the worker does not without its gate" opens n4 packstation-worker "$(part worker)" "$port" 9443
+  refused "a pod like the gate does not reach the pages" opens n5 packstation-worker "$(part gate)" "$web" 443
+  refused "another pod does not reach ClamAV" opens n6 packstation-worker a=b packstation-worker-clamav 3310
+  kubectl label --dry-run=server --overwrite namespace packstation-worker pod-security.kubernetes.io/enforce=restricted >"$t/restricted" 2>&1; cat "$t/restricted"
+  if grep -q '^Warning: packstation' "$t/restricted"; then bad "the worker runs with the Pod Security level restricted"; else ok "the worker runs with the Pod Security level restricted"; fi
+  begin=$(now); w rollout restart deployment/packstation-worker deployment/packstation-worker-clamav >/dev/null
+  check "after a restart, the scanner works" works "$begin"
+fi
+
 say "uninstall and install again"
 helm uninstall packstation -n packstation >/dev/null; gone >/dev/null
 check "the volumes are still there" k get pvc packstation-keys packstation-quarantine packstation-release
 check "helm install" install install; check "ready" ready
 [ "$(ca)" = "$first" ] && ok "the CA is the same" || bad "the CA is the same"
+[ "$WORKER" != yes ] || check "the worker connects again" uses "$(date -u -d '+1 minute' +%FT%TZ)"
 
 say "a lost CA"
 k exec deployment/postgres -- psql -q -U postgres packstation -c "INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_TEST', 'worker', 'test', '{clamav}', now())" || bad "register a worker"

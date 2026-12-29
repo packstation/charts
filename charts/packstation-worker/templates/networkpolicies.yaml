@@ -1,0 +1,61 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $name := include "worker.name" . }}
+# The worker reaches only its gate and ClamAV.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "worker.labels" (list . "worker") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "worker.selector" (list . "worker") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- if and .Values.metrics.enabled .Values.metrics.namespaces }}
+  ingress:
+    - ports: [{port: metrics}]
+      from:
+        {{- range .Values.metrics.namespaces }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+  {{- end }}
+  egress:
+    - ports: [{port: 9443}]
+      to: [{podSelector: {matchLabels: {{ include "worker.selector" (list . "gate") | fromYaml | toJson }}}}]
+    - ports: [{port: 3310}]
+      to: [{podSelector: {matchLabels: {{ include "worker.selector" (list . "clamav") | fromYaml | toJson }}}}]
+{{- range $component, $port := dict "gate" 9443 "clamav" 3310 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-{{ $component }}
+  labels: {{- include "worker.labels" (list $ $component) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "worker.selector" (list $ $component) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: {{ $port }}}]
+      from: [{podSelector: {matchLabels: {{ include "worker.selector" (list $ "worker") | fromYaml | toJson }}}}]
+  {{- if eq $component "gate" }}
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - ports: [{port: {{ include "worker.port" $ }}}]
+  {{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-signatures
+  labels: {{- include "worker.labels" (list . "signatures") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "worker.selector" (list . "signatures") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    {{- with .Values.networkPolicy.signatures }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
