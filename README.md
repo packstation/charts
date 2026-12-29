@@ -104,7 +104,7 @@ The token works once and for one hour. The worker then has a certificate on its 
 
 **For more workers,** repeat the steps with another name for the worker, the Secret and the Helm release. To let one worker scan more files at the same time, set `config.worker.parallel`. The chart gives ClamAV the [memory and disk space](https://packstation.github.io/packstation/workers#files-at-the-same-time) for it.
 
-**Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`.
+**Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`. This is not tested yet.
 
 **ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`.
 

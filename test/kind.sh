@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm and openssl.
+# Tests the chart on a new cluster with kind, and deletes the cluster at the end. Needs kind, kubectl, helm, openssl and curl.
 #
 #   test/kind.sh                                        with the published image of the chart
 #   IMAGE=localhost/packstation:trial test/kind.sh      with a local image
@@ -128,6 +128,22 @@ SQL
     --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=packstation-join-token
   check "the scanner works" works "$begin"
   check "the worker uses its certificate" uses "$begin"
+  # A service account uploads two files. The second one is the EICAR test file, in two parts so that virus scanners leave this file alone.
+  token=pks_$(openssl rand -hex 32)
+  check "a service account with a token" k exec deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation -c "
+INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test');
+INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) SELECT 'usr_test', '{}', ARRAY[id] FROM users WHERE issuer = 'local';
+INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_test');
+INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"
+  kill $forward 2>/dev/null; k port-forward service/packstation 18443:443 >/dev/null 2>&1 & forward=$!; sleep 2.5
+  api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
+  scanned() { # name, content, result
+    local id all; id=$(api POST "" -H 'Content-Type: application/json' -d "{\"filename\": \"$1\"}" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
+    [ -n "$id" ] && printf %s "$2" | api PUT "/$id/content" -H 'Content-Type: application/octet-stream' --data-binary @- || return
+    for _ in $(seq 60); do all=$(api GET "/$id/inspections"); grep -q '"verdict"' <<<"$all" && break; sleep 2; done
+    grep -q "\"verdict\": *\"$3\"" <<<"$all" || { echo "$all"; api GET "/$id"; return 1; }; }
+  check "a normal file is CLEAN" scanned normal.txt "nothing to see here" CLEAN
+  check "the EICAR test file is MALICIOUS" scanned eicar.txt 'X5O!P%@AP[4\PZX54(P^)7CC)7}$''EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' MALICIOUS
   part() { echo "app.kubernetes.io/name=packstation-worker,app.kubernetes.io/instance=packstation-worker,app.kubernetes.io/component=$1"; }
   web=$(k get service packstation -o jsonpath='{.spec.clusterIP}'); port=$(k get service packstation-internal -o jsonpath='{.spec.clusterIP}')
   check "a pod without a policy reaches it by address (control)" opens n2 packstation-worker a=b "$port" 9443
