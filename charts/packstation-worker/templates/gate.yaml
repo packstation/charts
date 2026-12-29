@@ -33,7 +33,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: [gate]
           env:
-            - {name: PACKSTATION_WORKER_URL, value: {{ .Values.config.worker.url | quote }}}
+            - {name: PACKSTATION_CENTRAL_URL, value: {{ .Values.config.worker.url | quote }}}
           ports: [{containerPort: 9443}]
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: {{ ternary "512Mi" "1536Mi" $buffers }}}}
