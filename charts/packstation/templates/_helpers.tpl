@@ -44,6 +44,7 @@ capabilities: {drop: [ALL]}
   "database.url" "Use secrets.database."
   "database.migrationUrl" "Use secrets.database."
   "auth.oidc.clientSecret" "Use secrets.oidcClient."
+  "auth.oidc.clientSecretFile" "Use secrets.oidcClient."
   "auth.local.keyFile" "Use secrets.localKey."
   "storage.quarantine.path" "The chart sets it. Use storage.quarantine."
   "storage.release.path" "The chart sets it. Use storage.release."
