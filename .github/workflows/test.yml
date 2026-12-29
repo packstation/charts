@@ -5,12 +5,17 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      published: # test with the image that the charts name, and not with one from the source
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ !inputs.published }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: packstation/packstation
           ref: e697df2e95946a694537add71bd4b5b7a172ee2d # main on 2026-12-29
@@ -37,8 +43,9 @@ jobs:
           sudo install kind /usr/local/bin/kind
       - run: helm lint --strict charts/packstation -f examples/trial.yaml
       - run: helm lint --strict charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token
-      - run: docker build --provenance=false -t localhost/packstation:trial -f packstation/Containerfile packstation
+      - if: ${{ !inputs.published }}
+        run: docker build --provenance=false -t localhost/packstation:trial -f packstation/Containerfile packstation
       - run: test/${{ matrix.test }}.sh
         env:
-          IMAGE: localhost/packstation:trial
+          IMAGE: ${{ !inputs.published && 'localhost/packstation:trial' || '' }}
           ENGINE: docker
