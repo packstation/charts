@@ -101,19 +101,24 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
       initContainers:
-        # A new volume gets the signatures of the image, so that ClamAV does not have to wait for the download.
+        # A new volume gets the signatures of the image and then their updates, because the first policy does not accept old ones.
+        # ClamAV waits for that, but at most 3 minutes, so that it also starts without the internet.
         - name: copy
           image: {{ .Values.clamav.image | quote }}
           command:
             - sh
             - -ec
             - |
-              ls /signatures/*.c[lv]d >/dev/null 2>&1 || cp /var/lib/clamav/*.c[lv]d /signatures/
+              if ! ls /signatures/*.c[lv]d >/dev/null 2>&1; then
+                cp /var/lib/clamav/*.c[lv]d /signatures/
+                timeout 180 freshclam --stdout --datadir=/signatures --config-file=/etc/clamav/freshclam.conf || echo "no updates yet"
+              fi
               cp /etc/clamav/rules/packstation.* /signatures/
               echo {{ include "worker.rules" . }} > /signatures/ready
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 2Gi}}
           volumeMounts:
+            - {name: config, mountPath: /etc/clamav/freshclam.conf, subPath: freshclam.conf, readOnly: true}
             - {name: rules, mountPath: /etc/clamav/rules, readOnly: true}
             - {name: signatures, mountPath: /signatures}
       containers:
