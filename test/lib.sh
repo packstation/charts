@@ -80,7 +80,7 @@ say "installation, as in the README"
 passwords() { local owner runtime; owner=$(openssl rand -hex 24) runtime=$(openssl rand -hex 24)
   k create secret generic packstation-database --from-literal=owner-password="$owner" --from-literal=password="$runtime" \
   --from-literal=migration-url="postgres://packstation_owner:$owner@postgres/packstation?sslmode=disable" --from-literal=url="postgres://packstation:$runtime@postgres/packstation?sslmode=disable" >/dev/null; }
-passwords; k create secret generic packstation-local-key --from-literal=local-key="$(openssl rand -base64 32)" >/dev/null
+passwords
 certificate first; k apply -f examples/postgres.yaml >/dev/null
 check "the database starts" k rollout status deployment/postgres --timeout 180s
 check "helm install" install install

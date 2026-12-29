@@ -1,4 +1,5 @@
 {{- $name := include "packstation.name" . -}}
+{{- $local := eq (include "packstation.config" (list . "auth" "local" "enabled")) "true" -}}
 {{- $url := include "packstation.config" (list . "ui" "publicUrl") -}}
 {{- if .Values.command }}
 Packstation is stopped. The output of the command:
@@ -13,10 +14,10 @@ To start Packstation, run helm upgrade with your values and without "command".
 
 2. Create the first admin, at the first installation only:
 
-   kubectl -n {{ .Release.Namespace }} exec deployment/{{ $name }} -- packstation init {{ if .Values.secrets.localKey }}--admin-user ada{{ else }}--admin-group GROUP{{ end }}
+   kubectl -n {{ .Release.Namespace }} exec deployment/{{ $name }} -- packstation init {{ if $local }}--admin-user ada{{ else }}--admin-group GROUP{{ end }}
 
    Until then, the log contains one error about a missing policy.
-{{- if .Values.secrets.localKey }}
+{{- if $local }}
    Use the setup code at {{ $url }}/setup.
 {{- end }}
 {{ if not (or .Values.ingress.enabled (ne .Values.service.type "ClusterIP")) }}

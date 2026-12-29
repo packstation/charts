@@ -11,7 +11,7 @@ config: {}
 # Names of Secrets that you have created, see "Secrets" in the README.
 secrets:
   database: "" # required. Keys: url, migration-url
-  localKey: "" # for auth.local. Key: local-key
+  localKey: "" # for auth.local, if the key should not be on the volume "keys". Key: local-key
   oidcClient: "" # for auth.oidc.clientId. Key: client-secret
   additionalProviders: {} # the id of a provider and its Secret, for example partner: packstation-partner. Key: client-secret
   quarantineS3: "" # for storage.quarantine.s3. Keys: access-key, secret-key
@@ -56,7 +56,7 @@ internal:
 # helm uninstall keeps the volumes. With an S3 bucket in config.storage, a store needs no volume.
 storage:
   className: "" # for all volumes. Empty: the default of the cluster
-  keys: # the CA for workers. Include this volume in your backup
+  keys: # the CA for workers and the key for local users. Include this volume in your backup
     size: 1Gi
     existingClaim: ""
   quarantine:

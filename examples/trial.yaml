@@ -8,7 +8,6 @@ config:
 
 secrets:
   database: packstation-database
-  localKey: packstation-local-key
 
 tls:
   secret: packstation-tls
