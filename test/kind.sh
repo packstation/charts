@@ -132,7 +132,7 @@ SQL
   check "the scanner works" works "$begin"
   check "the worker uses its certificate" uses "$begin"
   # A service account uploads two files. The second one is the EICAR test file, in two parts so that virus scanners leave this file alone.
-  token=pks_$(openssl rand -hex 32)
+  token=pks_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
   check "a service account with a token" k exec deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation -c "
 INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test');
 INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) SELECT 'usr_test', '{}', ARRAY[id] FROM users WHERE issuer = 'local';
