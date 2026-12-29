@@ -112,6 +112,15 @@ before=$(k get pod -l app.kubernetes.io/instance=packstation -o name)
 check "helm upgrade with another setting" install upgrade --set config.ui.timeZone=Europe/Berlin; check "ready" ready
 [ "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" != "$before" ] && ok "it started again" || bad "it started again"
 
+say "a private CA"
+# Packstation is its own identity provider here: it has a private certificate, and answers with 404.
+k create configmap company-ca --from-file=company.pem="$t/tls.crt" >/dev/null
+provider() { install upgrade --set config.auth.oidc.issuer=https://localhost:8443 --set "config.auth.oidc.apiAudiences={packstation}" "$@" && ready; }
+check "helm upgrade with an identity provider" provider
+check "without trustedCAs, its certificate is refused (control)" says packstation "certificate signed by unknown authority"
+check "helm upgrade with trustedCAs" provider --set trustedCAs[0].configMap=company-ca --set trustedCAs[0].key=company.pem
+check "its certificate is trusted" says packstation "identity provider.*404 Not Found"
+
 if [ "$WORKER" = yes ]; then
   say "a worker"
   w() { kubectl -n packstation-worker "$@"; }

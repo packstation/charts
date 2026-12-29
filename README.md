@@ -255,7 +255,9 @@ trustedCAs:
     key: ca.crt
 ```
 
-The chart uses only this key. For the database, also add `sslrootcert=/etc/packstation/ca/company-ca/ca.crt` to both URLs.
+The chart uses only this key. The public CAs stay trusted. For the database, also add `sslrootcert=/etc/packstation/ca/company-ca/ca.crt` to both URLs.
+
+Packstation reads the certificates only at the start. After a change in the Secret or ConfigMap, restart it with `kubectl rollout restart deployment/packstation`.
 
 ### S3
 
