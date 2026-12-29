@@ -37,7 +37,6 @@ spec:
             - {name: PACKSTATION_CONFIG, value: /etc/packstation/packstation.yaml}
             - {name: PACKSTATION_WORKER_URL, value: "https://{{ include "worker.address" (list . "gate") }}:9443"}
             - {name: PACKSTATION_WORKER_CLAMAV, value: "tcp://{{ include "worker.address" (list . "clamav") }}:3310"}
-            - {name: PACKSTATION_WORKER_MAX_SCAN_TIME, value: "{{ add 1 (include "worker.scanMinutes" .) }}m"} # ClamAV ends a scan first
             - {name: PACKSTATION_WORKER_DIR, value: /var/lib/packstation/worker}
             - {name: PACKSTATION_WORKER_JOIN_TOKEN_FILE, value: /run/secrets/join-token/join-token}
             {{- if .Values.metrics.enabled }}

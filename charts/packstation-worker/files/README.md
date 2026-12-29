@@ -1,4 +1,4 @@
-Copied from `deploy` of [Packstation](https://github.com/packstation/packstation) at 2d8262d. Don't change them here. To update them, copy all six from the version in `appVersion`:
+Copied from `deploy` of [Packstation](https://github.com/packstation/packstation) at 0afd7fb. Don't change them here. To update them, copy all six from the version in `appVersion`:
 
 ```bash
 cp ../packstation/deploy/{clamav.sh,clamd.conf,freshclam.conf,packstation.ldb,packstation.yar,signatures.sh} charts/packstation-worker/files/

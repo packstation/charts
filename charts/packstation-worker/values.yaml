@@ -53,7 +53,7 @@ clamav:
     digest: sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd # for another tag, change it too or set it to ""
     pullPolicy: IfNotPresent
   mirror: "" # with main.cvd, daily.cvd and bytecode.cvd, for example https://mirror.example.org/clamav. Empty: database.clamav.net
-  # Longest time for one scan, such as 40m or 1h. From 29m on, set jobs.maxScanTime of Central Packstation at least 2 minutes longer.
+  # Longest time for one scan, such as 40m or 1h. Above 20m, set jobs.maxScanTime of Central Packstation at least 10 minutes longer.
   maxScanTime: 20m
   resources: {} # Empty: enough for config.worker.parallel. With less memory, a single small archive can stop ClamAV.
 
