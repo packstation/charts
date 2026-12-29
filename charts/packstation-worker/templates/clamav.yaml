@@ -40,13 +40,16 @@ spec:
         - name: clamd
           image: {{ .Values.clamav.image | quote }}
           # After a crash, old files are left. When the disk is full, ClamAV can call an archive clean that it could not unpack.
-          # The other pod copies the signatures and the rules of Packstation.
+          # The other pod copies the rules of Packstation and updates the signatures. The first policy does not accept old ones, so
+          # wait until they are from today or yesterday. After 3 minutes, start anyway: there may be no internet.
           command:
             - sh
             - -c
             - |
               rm -rf /var/log/clamav/*
               until grep -qsx {{ include "worker.rules" . }} /var/lib/clamav/ready; do sleep 1; done
+              recent() { head -qc 22 /var/lib/clamav/daily.c?d | grep -q -e "$(date '+%d %b %Y')" -e "$(date -d "@$(($(date +%s) - 86400))" '+%d %b %Y')"; }
+              for _ in $(seq 90); do recent && break; sleep 2; done
               exec clamd --config-file=/etc/clamav/clamd.conf
           env:
             - {name: TMPDIR, value: /var/log/clamav}
@@ -101,24 +104,19 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
       initContainers:
-        # A new volume gets the signatures of the image and then their updates, because the first policy does not accept old ones.
-        # ClamAV waits for that, but at most 3 minutes, so that it also starts without the internet.
+        # A new volume gets the signatures of the image, so that ClamAV can also start without the internet.
         - name: copy
           image: {{ .Values.clamav.image | quote }}
           command:
             - sh
             - -ec
             - |
-              if ! ls /signatures/*.c[lv]d >/dev/null 2>&1; then
-                cp /var/lib/clamav/*.c[lv]d /signatures/
-                timeout 180 freshclam --stdout --datadir=/signatures --config-file=/etc/clamav/freshclam.conf || echo "no updates yet"
-              fi
+              ls /signatures/*.c[lv]d >/dev/null 2>&1 || cp /var/lib/clamav/*.c[lv]d /signatures/
               cp /etc/clamav/rules/packstation.* /signatures/
               echo {{ include "worker.rules" . }} > /signatures/ready
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 2Gi}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
           volumeMounts:
-            - {name: config, mountPath: /etc/clamav/freshclam.conf, subPath: freshclam.conf, readOnly: true}
             - {name: rules, mountPath: /etc/clamav/rules, readOnly: true}
             - {name: signatures, mountPath: /signatures}
       containers:
