@@ -1,0 +1,11 @@
+apiVersion: v2
+name: packstation
+description: Central Packstation, a secure file gateway
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/packstation/packstation
+sources: [https://github.com/packstation/charts]
+annotations:
+  licenses: Apache-2.0

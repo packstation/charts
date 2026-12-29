@@ -1,0 +1,40 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "packstation.name" . }}
+  labels: {{- include "packstation.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ .Chart.Name }}}
+    matchExpressions: # also the Job for a command
+      - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name }}, {{ .Release.Name }}-command]}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: web}]
+      {{- with .Values.networkPolicy.from }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- if or .Values.internal.namespaces .Values.internal.networks }}
+    - ports: [{port: internal}]
+      from:
+        {{- range .Values.internal.namespaces }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+        {{- range .Values.internal.networks }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+    {{- end }}
+    {{- if and .Values.metrics.enabled .Values.metrics.namespaces }}
+    - ports: [{port: metrics}]
+      from:
+        {{- range .Values.metrics.namespaces }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+    {{- end }}
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    {{- with .Values.networkPolicy.egress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

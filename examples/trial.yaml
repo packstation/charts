@@ -1,0 +1,23 @@
+# Values for a trial, see the README.
+config:
+  ui:
+    publicUrl: https://localhost:8443
+  auth:
+    local:
+      enabled: true
+
+secrets:
+  database: packstation-database
+  localKey: packstation-local-key
+
+tls:
+  secret: packstation-tls
+
+internal: # for workers
+  namespaces: [packstation-worker]
+
+storage:
+  quarantine:
+    size: 10Gi
+  release:
+    size: 10Gi

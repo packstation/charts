@@ -1,0 +1,26 @@
+{{- $name := include "packstation.name" . -}}
+{{- $url := include "packstation.config" (list . "ui" "publicUrl") -}}
+1. Wait until Packstation is ready:
+
+   kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ $name }}
+
+2. Create the first admin, at the first installation only:
+
+   kubectl -n {{ .Release.Namespace }} exec deployment/{{ $name }} -- packstation init {{ if .Values.secrets.localKey }}--admin-user ada{{ else }}--admin-group GROUP{{ end }}
+
+   Until then, the log contains one error about a missing policy.
+{{- if .Values.secrets.localKey }}
+   Use the setup code at {{ $url }}/setup.
+{{- end }}
+{{ if not (or .Values.ingress.enabled (ne .Values.service.type "ClusterIP")) }}
+3. Packstation has no address outside the cluster. For a trial with the address https://localhost:8443:
+
+   kubectl -n {{ .Release.Namespace }} port-forward service/{{ $name }} 8443:{{ ternary 443 80 (not (empty .Values.tls.secret)) }}
+{{ else }}
+3. Open {{ $url }}
+{{ end }}
+{{- if or .Values.internal.namespaces .Values.internal.networks }}
+Workers connect to https://{{ $name }}-internal.{{ .Release.Namespace }}.svc:9443
+{{- else }}
+To add workers, allow their namespace: --set 'internal.namespaces={packstation-worker}'
+{{- end }}
