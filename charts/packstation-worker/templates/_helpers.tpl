@@ -61,6 +61,16 @@ tolerations: {{- toYaml . | nindent 2 }}
 $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | replace "-" "_" | replace "." "_" }}_SERVICE_HOST)
 {{- end }}
 
+{{- /* The parts that only the worker reaches, with their ports */ -}}
+{{- define "worker.ports" -}}
+gate: 9443
+{{- if .Values.clamav.enabled }}
+clamav: 3310
+{{- else }}
+scanner: 8000
+{{- end }}
+{{- end }}
+
 {{- define "worker.port" -}}
 {{- $host := (urlParse .Values.config.worker.url).host -}}
 {{- if regexMatch ":[0-9]+$" $host }}{{ regexFind "[0-9]+$" $host }}{{ else }}443{{ end }}
@@ -70,6 +80,7 @@ $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | re
 {{- $use := dict
   "worker.dir" "The chart sets it."
   "worker.clamav" "The chart sets it."
+  "worker.scanners" "Use scanners."
   "worker.joinToken" "Use secrets.joinToken."
   "worker.maxScanTime" "Use clamav.maxScanTime."
   "metrics" "Use metrics.enabled." -}}
@@ -87,6 +98,11 @@ $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | re
 {{- if not .Values.config.worker.url }}{{ fail "config.worker.url is missing: the address of Central Packstation, for example https://packstation-internal.packstation.svc:9443" }}{{ end -}}
 {{- if not (regexMatch "^https://[^/]+/?$" .Values.config.worker.url) }}{{ fail "config.worker.url must look like https://packstation-internal.packstation.svc:9443" }}{{ end -}}
 {{- if not .Values.secrets.joinToken }}{{ fail "secrets.joinToken is missing: the name of a Secret with the key join-token." }}{{ end -}}
+{{- if ne (add (ternary 1 0 .Values.clamav.enabled) (len .Values.scanners) | int) 1 }}{{ fail "A worker needs exactly one scanner: use ClamAV, or set clamav.enabled to false and add one entry to scanners. Install the chart once for each scanner." }}{{ end -}}
+{{- range .Values.scanners -}}
+{{- if eq .name "clamav" }}{{ fail "scanners: the name cannot be clamav." }}{{ end -}}
+{{- if not (or .image.tag .image.digest) }}{{ fail (printf "scanners: the image of %s needs a tag or a digest." .name) }}{{ end -}}
+{{- end -}}
 {{- with .Values.clamav.image }}{{ if not (or .tag .digest) }}{{ fail "clamav.image needs a tag or a digest." }}{{ end }}{{ end -}}
 {{- if contains "@" .Values.httpsProxy }}{{ fail "httpsProxy cannot contain a password. Use secrets.proxy." }}{{ end -}}
 {{- if and .Values.httpsProxy .Values.secrets.proxy }}{{ fail "Set httpsProxy or secrets.proxy, not both." }}{{ end -}}

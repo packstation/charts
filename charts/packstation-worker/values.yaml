@@ -47,6 +47,7 @@ image:
 imagePullSecrets: []
 
 clamav:
+  enabled: true # false: for a scanner of your own, see scanners
   image: # for your own registry, change only the repository
     repository: docker.io/clamav/clamav
     tag: 1.5.5
@@ -58,6 +59,15 @@ clamav:
   # Empty: enough for config.worker.parallel. With a lower memory limit, a single small archive can stop ClamAV. For production, also
   # request as much memory as the limit, or a large file can stop ClamAV on a full node. See "Memory for ClamAV" in the README.
   resources: {}
+
+# Your own scanner instead of ClamAV: set clamav.enabled to false and add one entry. For now, a worker can only have one scanner.
+# See "Your own scanner" in the README.
+scanners: []
+# - name: acme # as registered, and in the policy
+#   image: {repository: registry.example.org/acme-scanner, tag: "1.0"} # also: digest, pullPolicy
+#   env: [] # as in a container of Kubernetes
+#   disk: 6Gi # for files in /tmp while they are scanned
+#   resources: {} # Empty: requests 250m of a CPU and 512 MB of memory, and can use 2 GB of memory
 
 # The pod that downloads the signatures
 signatures:

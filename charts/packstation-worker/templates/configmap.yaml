@@ -7,6 +7,7 @@ metadata:
 data:
   packstation.yaml: |
     {{- toYaml .Values.config | nindent 4 }}
+{{- if .Values.clamav.enabled }}
 ---
 # From the directory deploy of Packstation, see files/README.md
 apiVersion: v1
@@ -25,3 +26,4 @@ data:
 binaryData: # exactly as they are
   packstation.ldb: {{ .Files.Get "files/packstation.ldb" | b64enc }}
   packstation.yar: {{ .Files.Get "files/packstation.yar" | b64enc }}
+{{- end }}

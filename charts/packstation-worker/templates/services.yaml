@@ -1,4 +1,4 @@
-{{- range $component, $port := dict "gate" 9443 "clamav" 3310 }}
+{{- range $component, $port := include "worker.ports" . | fromYaml }}
 ---
 apiVersion: v1
 kind: Service

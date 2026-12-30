@@ -192,6 +192,21 @@ clamav:
 
 If you increase `config.worker.parallel`, also increase [memory and disk space](https://packstation.github.io/packstation/workers#files-at-the-same-time) here.
 
+### Your own scanner
+
+A worker can run [your own scanner](https://packstation.github.io/packstation/custom-scanners) instead of ClamAV. Register it with the name of your scanner, and set the name and the image in the values of the worker:
+
+```yaml
+clamav:
+  enabled: false
+
+scanners:
+  - name: acme
+    image: {repository: registry.example.org/acme-scanner, tag: "1.0"}
+```
+
+Your service must listen on port 8000. It runs as the user `65532`, can only write to `/tmp`, and has no connection to other networks. For a license key, use `env` with a Secret. To use ClamAV too, install the chart a second time with another name.
+
 ### Other ports
 
 Packstation can only connect to the ports 5432 and 443. If your database, identity provider, LDAP server or S3 server uses another port, add it to `networkPolicy.egress`. For a server in the same cluster, use the port of its pod, not the one of its Service. The list replaces the default one:
