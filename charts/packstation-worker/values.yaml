@@ -57,7 +57,7 @@ clamav:
   # build this image first, see "Build the images" in the README.
   scannerImage:
     repository: localhost/scanner-clamav
-    tag: 9866f7d324685ec087d97e4f48e8418c40cc4637 # a commit of https://github.com/packstation/scanner-clamav
+    tag: e8607b89616fb89944862f212025564679602ee7 # a commit of https://github.com/packstation/scanner-clamav
     digest: "" # sha256:...
     pullPolicy: IfNotPresent
   mirror: "" # with main.cvd, daily.cvd and bytecode.cvd, for example https://mirror.example.org/clamav. Empty: database.clamav.net
