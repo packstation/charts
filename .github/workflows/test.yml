@@ -22,14 +22,18 @@ jobs:
   kind:
     strategy:
       fail-fast: false
-      matrix: {test: [central, worker, scanner]}
+      matrix:
+        test: [central, worker, scanner]
+        include:
+          - {test: ldap, directory: openldap}
+          - {test: ldap, directory: samba}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: ${{ !inputs.published }}
+      - if: ${{ !inputs.published || matrix.test == 'ldap' }} # the LDAP server is built from its files
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: packstation/packstation
@@ -49,8 +53,11 @@ jobs:
         run: docker build --provenance=false -t localhost/scanner:trial -f Containerfile "https://github.com/packstation/scanner-base.git#$SCANNER_BASE:go"
         env:
           SCANNER_BASE: 1c2a00e404b34d5c4c4a9fa5a13dc30065202f64 # main on 2026-12-30
-      - run: test/${{ matrix.test }}.sh
+      - if: matrix.test == 'ldap'
+        run: docker build --provenance=false -t localhost/packstation-test-ldap:trial -f packstation/scripts/ldap/Containerfile packstation/scripts/ldap
+      - run: test/${{ matrix.test }}.sh ${{ matrix.directory }}
         env:
           SCANNER: localhost/scanner:trial
+          LDAP_IMAGE: localhost/packstation-test-ldap:trial
           IMAGE: ${{ !inputs.published && 'localhost/packstation:trial' || '' }}
           ENGINE: docker
