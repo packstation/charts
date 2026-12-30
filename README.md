@@ -403,7 +403,7 @@ kubectl delete job repair-volumes
 
 The Job runs as root. If the namespace enforces the Pod Security level `restricted`, an admin has to allow root there until the Job has finished. Packstation itself runs with `restricted`.
 
-If `ca.pem` is missing but workers are registered, or `local.key` is missing but local users have an authenticator app, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, install Packstation with `--set 'command={restored,--yes}'` first. See [Restore](https://packstation.github.io/packstation/deployment#restore).
+If `ca.pem` is missing but workers are registered, or `local.key` is missing but local users have an authenticator app, Packstation does not start. The log of the container `ca` contains the reason. After you restore the database, install Packstation with `--set 'command={restored,--yes}'` first. See [Restore](https://packstation.github.io/packstation/backup#restore).
 
 ### Run a command
 
