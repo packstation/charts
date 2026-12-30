@@ -89,7 +89,7 @@ imagePullSecrets: []
 
 resources:
   requests: {cpu: 100m, memory: 256Mi}
-  limits: {cpu: "2", memory: 1Gi}
+  limits: {cpu: "2", memory: 1536Mi} # for 50 uploads at the same time, see config.uploads.maxRunning
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []
