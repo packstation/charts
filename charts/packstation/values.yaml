@@ -13,6 +13,7 @@ secrets:
   database: "" # required. Keys: url, migration-url
   localKey: "" # for auth.local, if the key should not be on the volume "keys". Key: local-key
   oidcClient: "" # for auth.oidc.clientId. Key: client-secret
+  ldapSearch: "" # for auth.ldap, the password of the search account. Key: password
   additionalProviders: {} # the id of a provider and its Secret, for example partner: packstation-partner. Key: client-secret
   quarantineS3: "" # for storage.quarantine.s3. Keys: access-key, secret-key
   releaseS3: "" # for storage.release.s3. Keys: access-key, secret-key

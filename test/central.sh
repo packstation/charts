@@ -53,6 +53,19 @@ check "without trustedCAs, its certificate is refused (control)" says packstatio
 check "helm upgrade with trustedCAs" provider --set trustedCAs[0].configMap=company-ca --set trustedCAs[0].key=company.pem
 check "its certificate is trusted" says packstation "identity provider.*404 Not Found"
 
+say "LDAP"
+# No LDAP server is needed: Packstation connects to itself, and cannot use what it finds there.
+k create secret generic company-ldap --from-literal=password=first >/dev/null
+directory() { install upgrade --set config.auth.ldap.type=other --set "config.auth.ldap.addresses={ldaps://localhost:8443}" --set config.auth.ldap.searchAccount=cn=search --set config.auth.ldap.baseDn=dc=test "$@"; }
+refused "helm upgrade with a directory and without its Secret" directory; grep -q 'secrets.ldapSearch is missing' "$t/out" && ok "it says why" || bad "it says why"
+check "helm upgrade with a directory" directory --set secrets.ldapSearch=company-ldap; check "ready" ready
+check "it connects to the directory" says packstation "users of the LDAP directory can't sign in yet"
+before=$(k get pod -l app.kubernetes.io/instance=packstation -o name)
+k create secret generic company-ldap --from-literal=password=second --dry-run=client -o yaml | k apply -f - >/dev/null 2>&1
+changed() { for _ in $(seq 60); do k logs deployment/packstation | grep -q 'the password of the search account has changed' && return; sleep 3; done; k logs deployment/packstation --tail 5; return 1; }
+check "a new password is used" changed
+[ "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" = "$before" ] && ok "without a restart" || bad "without a restart"
+
 say "uninstall and install again"
 helm uninstall packstation -n packstation >/dev/null; gone >/dev/null
 check "the volumes are still there" k get pvc packstation-keys packstation-quarantine packstation-release
