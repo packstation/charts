@@ -44,6 +44,17 @@ before=$(k get pod -l app.kubernetes.io/instance=packstation -o name)
 check "helm upgrade with another setting" install upgrade --set config.ui.timeZone=Europe/Berlin; check "ready" ready
 [ "$(k get pod -l app.kubernetes.io/instance=packstation -o name)" != "$before" ] && ok "it started again" || bad "it started again"
 
+say "a stop during an upload"
+check "a user for the upload" service_account
+head -c 20000000 /dev/zero >"$t/slow"
+slow() { # command: runs it 3 seconds after the start of an upload that takes 20
+  local id upload; reachable && id=$(api POST "" -H 'Content-Type: application/json' -d '{"filename": "slow"}' | field id) && [ -n "$id" ] || return 2
+  api PUT "/$id/content" -H 'Content-Type: application/octet-stream' --limit-rate 1M -T "$t/slow" & upload=$!
+  sleep 3; kill -0 $upload && "$@" || return 2
+  wait $upload || return 1; }
+check "during a helm upgrade, the upload ends normally" slow install upgrade --set config.ui.timeZone=Europe/Paris; check "ready" ready
+refused "with only 10 seconds to stop, it is cut (control)" slow k delete pod -l app.kubernetes.io/instance=packstation --grace-period 10 --wait=false; check "ready" ready
+
 say "a private CA"
 # Packstation is its own identity provider here: it has a private certificate, and answers with 404.
 k create configmap company-ca --from-file=company.pem="$t/tls.crt" >/dev/null
