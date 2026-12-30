@@ -16,8 +16,6 @@ spec:
   template:
     metadata:
       labels: {{- include "worker.labels" (list . "clamav") | nindent 8 }}
-      annotations:
-        checksum/config: {{ print (.Files.Get "files/clamav.sh") (.Files.Get "files/clamd.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") .Values.clamav.maxScanTime | sha256sum }}
     spec:
       {{- include "worker.pod" . | nindent 6 }}
       enableServiceLinks: false
@@ -37,18 +35,21 @@ spec:
         fsGroup: 101
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        {{- include "worker.scannerClamav" . | nindent 8 }}
       containers:
         - name: clamd
           image: {{ include "worker.clamavImage" . | quote }}
           imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
           # It waits for the other pod to copy the rules of Packstation and to download new signatures.
-          command: [sh, /etc/clamav/clamav.sh]
+          command: [sh, /scanner/current/clamav.sh]
           env:
             - {name: TMPDIR, value: /var/log/clamav}
             - {name: TZ, value: UTC}
-            - {name: PACKSTATION_WORKER_PARALLEL, value: "{{ $parallel }}"}
-          ports: [{containerPort: 3310}]
-          readinessProbe: {tcpSocket: {port: 3310}, periodSeconds: 5}
+            - {name: PARALLEL, value: "{{ $parallel }}"}
+            - {name: MAX_SCAN_TIME, value: "{{ mul 60000 (include "worker.scanMinutes" .) }}"}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {tcpSocket: {port: 8000}, periodSeconds: 5}
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
           resources:
             {{- if .Values.clamav.resources }}
@@ -59,14 +60,12 @@ spec:
             limits: {memory: {{ add 2 (mul 4 $parallel) }}Gi}
             {{- end }}
           volumeMounts:
-            {{- range list "clamav.sh" "clamd.conf" "packstation.ldb" "packstation.yar" }}
-            - {name: config, mountPath: /etc/clamav/{{ . }}, subPath: {{ . }}, readOnly: true}
-            {{- end }}
+            - {name: scanner, mountPath: /scanner, readOnly: true}
             - {name: signatures, mountPath: /var/lib/clamav, readOnly: true}
             - {name: scanning, mountPath: /var/log/clamav} # the files while they are scanned
       volumes:
-        - name: config
-          configMap: {name: {{ $name }}-clamav}
+        - name: scanner
+          emptyDir: {sizeLimit: 100Mi}
         - name: signatures
           persistentVolumeClaim: {claimName: {{ $name }}-signatures}
         - name: scanning
@@ -88,7 +87,6 @@ spec:
       labels: {{- include "worker.labels" (list . "signatures") | nindent 8 }}
       annotations:
         kubectl.kubernetes.io/default-container: freshclam
-        checksum/config: {{ print (.Files.Get "files/signatures.sh") (.Files.Get "files/freshclam.conf") (.Files.Get "files/packstation.ldb") (.Files.Get "files/packstation.yar") | sha256sum }}
     spec:
       {{- include "worker.pod" . | nindent 6 }}
       enableServiceLinks: false
@@ -100,6 +98,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
       initContainers:
+        {{- include "worker.scannerClamav" . | nindent 8 }}
         # A new volume gets the signatures of the image, so that ClamAV can also start without the internet.
         - name: copy
           image: {{ include "worker.clamavImage" . | quote }}
@@ -123,7 +122,7 @@ spec:
         - name: freshclam
           image: {{ include "worker.clamavImage" . | quote }}
           imagePullPolicy: {{ .Values.clamav.image.pullPolicy }}
-          command: [sh, /etc/clamav/signatures.sh]
+          command: [sh, /scanner/current/signatures.sh]
           {{- if or .Values.clamav.mirror .Values.httpsProxy .Values.secrets.proxy }}
           env:
             {{- with .Values.clamav.mirror }}
@@ -140,9 +139,7 @@ spec:
           securityContext: {{- include "worker.securityContext" . | nindent 12 }}
           resources: {{- toYaml .Values.signatures.resources | nindent 12 }}
           volumeMounts:
-            {{- range list "signatures.sh" "freshclam.conf" "packstation.ldb" "packstation.yar" }}
-            - {name: config, mountPath: /etc/clamav/{{ . }}, subPath: {{ . }}, readOnly: true}
-            {{- end }}
+            - {name: scanner, mountPath: /scanner, readOnly: true}
             {{- if .Values.secrets.proxy }}
             - {name: proxy, mountPath: /run/secrets/proxy, readOnly: true}
             {{- end }}
@@ -152,8 +149,8 @@ spec:
             - {name: tmp, mountPath: /tmp}
             - {name: signatures, mountPath: /var/lib/clamav}
       volumes:
-        - name: config
-          configMap: {name: {{ $name }}-clamav}
+        - name: scanner
+          emptyDir: {sizeLimit: 100Mi}
         - name: tmp
           emptyDir: {medium: Memory, sizeLimit: 10Mi} # the proxy and the CAs
         {{- with .Values.secrets.proxy }}
