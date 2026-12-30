@@ -1,6 +1,6 @@
 {{- $name := include "worker.name" . }}
 {{- $parallel := include "worker.parallel" . | int }}
-{{- $disk := printf "%dGi" (mul 4 (include "worker.threads" . | int)) }}
+{{- $disk := printf "%dGi" (mul 6 $parallel) }}
 # ClamAV reads files from people you may not trust, so it reaches nothing, and only the worker reaches it.
 apiVersion: apps/v1
 kind: Deployment
@@ -55,7 +55,7 @@ spec:
             {{- else }}
             # See "Files at the same time" in the guide for workers.
             requests: {cpu: 500m, memory: 3Gi, ephemeral-storage: {{ $disk }}}
-            limits: {memory: {{ index (dict "1" "4Gi" "2" "5Gi" "3" "6Gi" "4" "7Gi" "5" "9Gi" "6" "10Gi" "7" "11Gi" "8" "12Gi") (toString $parallel) }}}
+            limits: {memory: {{ add 2 (mul 4 $parallel) }}Gi}
             {{- end }}
           volumeMounts:
             {{- range list "clamav.sh" "clamd.conf" "packstation.ldb" "packstation.yar" }}

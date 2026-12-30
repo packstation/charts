@@ -5,8 +5,8 @@
 config:
   worker:
     url: "" # required, for example https://packstation-internal.packstation.svc:9443
-    # Files to scan at the same time, from 1 to 8. The chart gives ClamAV the memory and disk space for it.
-    parallel: 2
+    # Files to scan at the same time, from 1 to 8. For each additional one, the chart gives ClamAV 4 GB more memory and 6 GB more disk space.
+    parallel: 1
 
 # Names of Secrets that you have created.
 secrets:
@@ -53,9 +53,11 @@ clamav:
     digest: sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd # for another tag, change it too or set it to ""
     pullPolicy: IfNotPresent
   mirror: "" # with main.cvd, daily.cvd and bytecode.cvd, for example https://mirror.example.org/clamav. Empty: database.clamav.net
-  # Longest time for one scan, such as 40m or 1h. Above 20m, set jobs.maxScanTime of Central Packstation at least 10 minutes longer.
+  # Longest time for one scan, such as 40m or 1h. Above 20m, set jobs.maxScanTime of Central Packstation to more than twice this.
   maxScanTime: 20m
-  resources: {} # Empty: enough for config.worker.parallel. With less memory, a single small archive can stop ClamAV.
+  # Empty: enough for config.worker.parallel. With a lower memory limit, a single small archive can stop ClamAV. For production, also
+  # request as much memory as the limit, or a large file can stop ClamAV on a full node. See "Memory for ClamAV" in the README.
+  resources: {}
 
 # The pod that downloads the signatures
 signatures:

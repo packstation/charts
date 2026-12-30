@@ -53,12 +53,7 @@ tolerations: {{- toYaml . | nindent 2 }}
 {{- end }}
 
 {{- define "worker.parallel" -}}
-{{ int (.Values.config.worker.parallel | default 2) }}
-{{- end }}
-
-{{- /* MaxThreads, as clamav.sh sets it */ -}}
-{{- define "worker.threads" -}}
-{{ max 4 (add 1 (include "worker.parallel" . | int)) }}
+{{ int (.Values.config.worker.parallel | default 1) }}
 {{- end }}
 
 {{- /* The variable in which Kubernetes puts the address of a Service: list $ "gate". The pods that use it need no name server. */ -}}
