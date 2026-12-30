@@ -19,9 +19,12 @@ k() { kubectl -n packstation "$@"; }
 say() { printf '\n== %s (%ds)\n' "$1" "$SECONDS"; }
 ok() { echo "ok      $1"; }
 bad() { echo "FAILED  $1"; failed=1; }
-check() { local what=$1; shift; if "$@" >"$t/out" 2>&1; then ok "$what"; else bad "$what"; tail -5 "$t/out"; fi; }
+check() { local what=$1; shift; if "$@" >"$t/out" 2>&1; then ok "$what"; else bad "$what"; tail -40 "$t/out"; fi; }
 refused() { local what=$1; shift; "$@" >"$t/out" 2>&1; if [ $? = 1 ]; then ok "$what"; else bad "$what"; tail -5 "$t/out"; fi; }
-ready() { k rollout status deployment/packstation --timeout "${1:-90s}"; }
+ready() { k rollout status deployment/packstation --timeout "${1:-90s}" || { waits; return 1; }; }
+waits() { # what the pod of Packstation waits for
+  local pod c; pod=$(k get pod -l app.kubernetes.io/instance=packstation -o jsonpath='{.items[0].metadata.name}'); k get pods -o wide
+  k get events --field-selector "involvedObject.name=$pod"; for c in migrate ca packstation; do echo "log of $c:"; k logs "$pod" -c $c --timestamps --tail 5; done; }
 gone() { k wait --for=delete pod -l app.kubernetes.io/instance=packstation --timeout 90s; }
 stop() { k scale deployment/packstation --replicas 0 && gone; }
 start() { k scale deployment/packstation --replicas 1 && ready "$@"; }
