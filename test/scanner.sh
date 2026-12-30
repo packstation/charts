@@ -13,8 +13,8 @@ check "helm install" helm install packstation-worker charts/packstation-worker -
   --set clamav.enabled=false --set 'scanners[0].name=acme' --set "scanners[0].image.repository=${SCANNER%:*}" --set "scanners[0].image.tag=${SCANNER##*:}"
 check "the scanner works" works "$begin"
 [ "$(w get pod -o name | wc -l)" = 3 ] && ok "only the worker, its gate and the scanner run" || { bad "only the worker, its gate and the scanner run"; w get pods; }
-policy() { db -c "INSERT INTO policy_versions (version, document) SELECT version + 1, regexp_replace(replace(document, 'clamav', 'acme'), 'acme: [0-9]+h', 'acme: ignore') FROM policy_versions ORDER BY version DESC LIMIT 1"
-  db -c "SELECT document FROM policy_versions ORDER BY version DESC LIMIT 1" | grep 'acme: ignore'; }
+policy() { db -c "INSERT INTO policy_versions (version, document) SELECT version + 1, regexp_replace(replace(document, 'clamav', 'acme'), 'maxSignatureAge: [0-9]+d', 'maxSignatureAge: any') FROM policy_versions ORDER BY version DESC LIMIT 1"
+  db -c "SELECT document FROM policy_versions ORDER BY version DESC LIMIT 1" | tr -d '\n' | grep '  acme:    maxSignatureAge: any'; }
 check "the policy requires it" policy
 check "a service account with a token" service_account
 check "the pages" reachable
