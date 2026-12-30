@@ -112,17 +112,18 @@ The token works once and for one hour. The worker then has a certificate on its 
 
 **After `helm uninstall`,** register the worker again: its certificate is deleted.
 
-### Build the image
+### Build the images
 
-Only needed until an image is published. Run this in a copy of the main repository, here for a cluster with kind:
+Only needed until the images are published. Run this in a copy of the main repository, here for a cluster with kind. The second image is [scanner-clamav](https://github.com/packstation/scanner-clamav), for the worker:
 
 ```bash
 podman build -t localhost/packstation:trial .
-podman save localhost/packstation:trial -o packstation.tar
+scripts/scanner-clamav.sh
+podman save -m localhost/packstation:trial "$(scripts/image.sh scanner-clamav)" -o packstation.tar
 kind load image-archive packstation.tar
 ```
 
-Then add `--set image.repository=localhost/packstation --set image.tag=trial` to `helm install`.
+Then add `--set image.repository=localhost/packstation --set image.tag=trial` to `helm install`. The values of the worker already contain the name of the second image.
 
 ## Settings
 
@@ -319,7 +320,7 @@ Packstation reads the certificates only at the start. After a change in the Secr
 
 ### Network without internet
 
-**Images:** copy them into your registry, and set `image.repository`, `clamav.image.repository` and `imagePullSecrets`.
+**Images:** copy them into your registry, and set `image.repository` and `imagePullSecrets`. For the worker, also set `clamav.image.repository` and `clamav.scannerImage.repository`.
 
 **Signatures:** ClamAV needs new signatures every day. In the values of the worker, set a mirror, a proxy, or both. With both, the connection to the mirror uses the proxy. This example has a proxy with a password and a mirror with a certificate from an internal CA:
 

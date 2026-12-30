@@ -26,6 +26,21 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- with .Values.clamav.image }}{{ .repository }}{{ with .tag }}:{{ . }}{{ end }}{{ with .digest }}@{{ . }}{{ end }}{{ end }}
 {{- end }}
 
+{{- /* Copies scanner-clamav to a volume, and ends. The official ClamAV image runs it from there. */ -}}
+{{- define "worker.scannerClamav" -}}
+- name: scanner-clamav
+  {{- with .Values.clamav.scannerImage }}
+  image: "{{ .repository }}{{ with .tag }}:{{ . }}{{ end }}{{ with .digest }}@{{ . }}{{ end }}"
+  imagePullPolicy: {{ .pullPolicy }}
+  {{- end }}
+  securityContext: {{- include "worker.securityContext" . | nindent 4 }}
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}
+  volumeMounts:
+    - {name: scanner, mountPath: /scanner}
+{{- end }}
+
 {{- /* clamav.maxScanTime in minutes */ -}}
 {{- define "worker.scanMinutes" -}}
 {{- $time := .Values.clamav.maxScanTime -}}
@@ -65,7 +80,7 @@ $({{ printf "%s-%s" (include "worker.name" (index . 0)) (index . 1) | upper | re
 {{- define "worker.ports" -}}
 gate: 9443
 {{- if .Values.clamav.enabled }}
-clamav: 3310
+clamav: 8000
 {{- else }}
 scanner: 8000
 {{- end }}
@@ -79,7 +94,7 @@ scanner: 8000
 {{- define "worker.validate" -}}
 {{- $use := dict
   "worker.dir" "The chart sets it."
-  "worker.clamav" "The chart sets it."
+  "worker.clamav" "This setting was removed. The chart connects the worker with ClamAV."
   "worker.scanners" "Use scanners."
   "worker.joinToken" "Use secrets.joinToken."
   "worker.maxScanTime" "Use clamav.maxScanTime."
@@ -104,6 +119,7 @@ scanner: 8000
 {{- if not (or .image.tag .image.digest) }}{{ fail (printf "scanners: the image of %s needs a tag or a digest." .name) }}{{ end -}}
 {{- end -}}
 {{- with .Values.clamav.image }}{{ if not (or .tag .digest) }}{{ fail "clamav.image needs a tag or a digest." }}{{ end }}{{ end -}}
+{{- with .Values.clamav.scannerImage }}{{ if not (or .tag .digest) }}{{ fail "clamav.scannerImage needs a tag or a digest." }}{{ end }}{{ end -}}
 {{- if contains "@" .Values.httpsProxy }}{{ fail "httpsProxy cannot contain a password. Use secrets.proxy." }}{{ end -}}
 {{- if and .Values.httpsProxy .Values.secrets.proxy }}{{ fail "Set httpsProxy or secrets.proxy, not both." }}{{ end -}}
 {{- $parallel := include "worker.parallel" . | int -}}

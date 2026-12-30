@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: packstation/packstation
-          ref: fe5c09db4f5b28ff3afbfeed52c5bc796888397b # main on 2026-12-30
+          ref: ef934309396615e8ea811966034774d1b2cfbba7 # main on 2026-12-30
           path: packstation
           persist-credentials: false
       - name: Install kind
@@ -49,6 +49,17 @@ jobs:
       - run: helm lint --strict charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token
       - if: ${{ !inputs.published }}
         run: docker build --provenance=false -t localhost/packstation:trial -f packstation/Containerfile packstation
+      - if: ${{ !inputs.published && matrix.test == 'worker' }}
+        run: |
+          images=$(helm template test charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token)
+          for name in clamav scanner-clamav; do
+            image=$(packstation/scripts/image.sh "$name")
+            [ -n "$image" ] && grep -qF "image: \"$image\"" <<<"$images" || { echo "Packstation uses $image, but the chart another image"; exit 1; }
+          done
+          packstation/scripts/scanner-clamav.sh
+        env:
+          ENGINE: docker
+          BUILDX_NO_DEFAULT_ATTESTATIONS: 1 # kind cannot always load an image with attestations
       - if: matrix.test == 'scanner'
         run: docker build --provenance=false -t localhost/scanner:trial -f Containerfile "https://github.com/packstation/scanner-base.git#$SCANNER_BASE:go"
         env:

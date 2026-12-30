@@ -11,6 +11,7 @@ t=$(mktemp -d)
 field() { sed -n "s/^$2: //p" "charts/$1/Chart.yaml"; }
 version=$(field packstation version)
 [ "$version" = "$(field packstation-worker version)" ] || { echo "the two charts have different versions" >&2; exit 1; }
+if grep -rn 'localhost/' charts >&2; then echo "publish these images first, and set their address on ghcr.io" >&2; exit 1; fi
 for chart in packstation packstation-worker; do
   mkdir -p "$t/new" "$t/old"
   helm package "charts/$chart" -d "$t" >/dev/null

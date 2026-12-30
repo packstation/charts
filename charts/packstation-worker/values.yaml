@@ -53,6 +53,13 @@ clamav:
     tag: 1.5.5
     digest: sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd # for another tag, change it too or set it to ""
     pullPolicy: IfNotPresent
+  # scanner-clamav: receives the files from the worker, and contains the settings and rules for ClamAV. It has no release yet, so
+  # build this image first, see "Build the images" in the README.
+  scannerImage:
+    repository: localhost/scanner-clamav
+    tag: 9866f7d324685ec087d97e4f48e8418c40cc4637 # a commit of https://github.com/packstation/scanner-clamav
+    digest: "" # sha256:...
+    pullPolicy: IfNotPresent
   mirror: "" # with main.cvd, daily.cvd and bytecode.cvd, for example https://mirror.example.org/clamav. Empty: database.clamav.net
   # Longest time for one scan, such as 40m or 1h. Above 20m, set jobs.maxScanTime of Central Packstation to more than twice this.
   maxScanTime: 20m

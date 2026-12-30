@@ -37,7 +37,7 @@ spec:
             - {name: PACKSTATION_CONFIG, value: /etc/packstation/packstation.yaml}
             - {name: PACKSTATION_WORKER_URL, value: "https://{{ include "worker.address" (list . "gate") }}:9443"}
             {{- if .Values.clamav.enabled }}
-            - {name: PACKSTATION_WORKER_CLAMAV, value: "tcp://{{ include "worker.address" (list . "clamav") }}:3310"}
+            - {name: PACKSTATION_WORKER_SCANNERS, value: "clamav=http://{{ include "worker.address" (list . "clamav") }}:8000"}
             {{- else }}
             - {name: PACKSTATION_WORKER_SCANNERS, value: "{{ (first .Values.scanners).name }}=http://{{ include "worker.address" (list . "scanner") }}:8000"}
             {{- end }}

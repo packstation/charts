@@ -3,12 +3,18 @@
 . "$(dirname "$0")/lib.sh"
 
 say "a worker"
+# Until it has a release, scanner-clamav is a local image.
+scanner_clamav=$(helm template test charts/packstation-worker --set config.worker.url=https://localhost:9443 --set secrets.joinToken=token | sed -n 's#^ *image: "\(.*/scanner-clamav[:@].*\)"$#\1#p' | sort -u)
+if [ -n "$IMAGE" ] && $ENGINE image inspect "$scanner_clamav" >/dev/null 2>&1; then
+  $ENGINE save "$scanner_clamav" -o "$t/scanner-clamav.tar" && kind load image-archive "$t/scanner-clamav.tar" --name $C || exit
+fi
 used() { k exec deployment/postgres -- psql -qtA -U postgres packstation -c "SELECT count(*) FROM components WHERE id = 'cmp_first' AND used_at > '$1'" | grep -qx 1; }
 uses() { for _ in $(seq 75); do used "$1" && return; sleep 2; done; w logs deployment/packstation-worker --tail 5; return 1; }
 begin=$(now); check "register a worker" joins first clamav
 check "helm install" helm install packstation-worker charts/packstation-worker -n packstation-worker --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} \
-  --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=packstation-join-token
+  --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=packstation-join-token --set clamav.maxScanTime=21m
 check "the scanner works" works "$begin"
+check "ClamAV has the time limit" w exec deployment/packstation-worker-clamav -- grep -qx 'MaxScanTime 1260000' /var/log/clamav/clamd.conf
 check "the worker uses its certificate" uses "$begin"
 # The second file is the EICAR test file, in two parts so that virus scanners leave this file alone.
 check "a service account with a token" service_account
@@ -20,7 +26,7 @@ check "a pod without a policy reaches it by address (control)" opens n2 packstat
 refused "a pod like ClamAV does not, by address" opens n3 packstation-worker "$(part clamav)" "$port" 9443
 refused "a pod like the worker does not without its gate" opens n4 packstation-worker "$(part worker)" "$port" 9443
 refused "a pod like the gate does not reach the pages" opens n5 packstation-worker "$(part gate)" "$web" 443
-refused "another pod does not reach ClamAV" opens n6 packstation-worker a=b packstation-worker-clamav 3310
+refused "another pod does not reach ClamAV" opens n6 packstation-worker a=b packstation-worker-clamav 8000
 kubectl label --dry-run=server --overwrite namespace packstation-worker pod-security.kubernetes.io/enforce=restricted >"$t/restricted" 2>&1; cat "$t/restricted"
 if grep -q '^Warning: packstation' "$t/restricted"; then bad "the worker runs with the Pod Security level restricted"; else ok "the worker runs with the Pod Security level restricted"; fi
 begin=$(now); w rollout restart deployment/packstation-worker deployment/packstation-worker-clamav >/dev/null
