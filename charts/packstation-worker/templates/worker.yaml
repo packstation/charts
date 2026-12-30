@@ -1,5 +1,5 @@
 {{- $name := include "worker.name" . }}
-# The worker. ClamAV is in another pod: containers in one pod share a network, and ClamAV must not have the one of the worker.
+# The worker. The scanner is in another pod: containers in one pod share a network, and the scanner must not have the one of the worker.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,7 +36,11 @@ spec:
           env:
             - {name: PACKSTATION_CONFIG, value: /etc/packstation/packstation.yaml}
             - {name: PACKSTATION_WORKER_URL, value: "https://{{ include "worker.address" (list . "gate") }}:9443"}
+            {{- if .Values.clamav.enabled }}
             - {name: PACKSTATION_WORKER_CLAMAV, value: "tcp://{{ include "worker.address" (list . "clamav") }}:3310"}
+            {{- else }}
+            - {name: PACKSTATION_WORKER_SCANNERS, value: "{{ (first .Values.scanners).name }}=http://{{ include "worker.address" (list . "scanner") }}:8000"}
+            {{- end }}
             - {name: PACKSTATION_WORKER_DIR, value: /var/lib/packstation/worker}
             - {name: PACKSTATION_WORKER_JOIN_TOKEN_FILE, value: /run/secrets/join-token/join-token}
             {{- if .Values.metrics.enabled }}

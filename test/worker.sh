@@ -3,41 +3,18 @@
 . "$(dirname "$0")/lib.sh"
 
 say "a worker"
-w() { kubectl -n packstation-worker "$@"; }
-joins() { # name of the worker: registers it as the page for workers does, and saves its join token
-  local token; token=pkj_$( { volume packstation-keys 'cat /v/ca.pem' | openssl x509 -outform DER | openssl dgst -sha256 -binary; openssl rand 32; } | base64 -w0 | tr '+/' '-_' | tr -d =)
-  k exec -i deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation <<SQL || return
-INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_$1', 'worker', '$1', '{clamav}', now());
-INSERT INTO join_tokens (hash, component_id, created_at, expires_at) VALUES (sha256('$token'), 'cmp_$1', now(), now() + interval '1 hour');
-SQL
-  w create secret generic packstation-join-token --from-literal=join-token="$token" >/dev/null; }
-works() { for _ in $(seq 120); do w logs deployment/packstation-worker --since-time "$1" 2>/dev/null | grep -q 'the scanner works' && return; sleep 2; done; w get pods; w logs deployment/packstation-worker --tail 5; w logs deployment/packstation-worker-clamav --tail 5; return 1; }
 used() { k exec deployment/postgres -- psql -qtA -U postgres packstation -c "SELECT count(*) FROM components WHERE id = 'cmp_first' AND used_at > '$1'" | grep -qx 1; }
 uses() { for _ in $(seq 75); do used "$1" && return; sleep 2; done; w logs deployment/packstation-worker --tail 5; return 1; }
-now() { date -u +%FT%TZ; }
-begin=$(now); check "register a worker" joins first
+begin=$(now); check "register a worker" joins first clamav
 check "helm install" helm install packstation-worker charts/packstation-worker -n packstation-worker --set storage.className=test ${IMAGE:+--set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}"} \
   --set config.worker.url=https://packstation-internal.packstation.svc:9443 --set secrets.joinToken=packstation-join-token
 check "the scanner works" works "$begin"
 check "the worker uses its certificate" uses "$begin"
-# A service account uploads two files. The second one is the EICAR test file, in two parts so that virus scanners leave this file alone.
-token=pks_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
-check "a service account with a token" k exec deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation -c "
-INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test'), ('usr_owner', 'local', 'owner', 'owner');
-INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) VALUES ('usr_test', '{}', '{usr_owner}');
-INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_test');
-INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"
+# The second file is the EICAR test file, in two parts so that virus scanners leave this file alone.
+check "a service account with a token" service_account
 check "the pages" reachable
-api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
-scanned() { # name, content, result, state
-  local id all; id=$(api POST "" -H 'Content-Type: application/json' -d "{\"filename\": \"$1\"}" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
-  [ -n "$id" ] && printf %s "$2" | api PUT "/$id/content" -H 'Content-Type: application/octet-stream' --data-binary @- || return
-  for _ in $(seq 60); do all=$(api GET "/$id/inspections"); grep -q '"verdict"' <<<"$all" && break; sleep 2; done
-  grep -q "\"verdict\": *\"$3\"" <<<"$all" || { echo "$all"; api GET "/$id"; return 1; }
-  for _ in $(seq 15); do [ "$(api GET "/$id" | field state)" != "$4" ] || return 0; sleep 2; done; echo "$all"; api GET "/$id"; return 1; }
 check "a normal file is CLEAN" scanned normal.txt "nothing to see here" CLEAN PENDING_RELEASE
 check "the EICAR test file is MALICIOUS" scanned eicar.txt 'X5O!P%@AP[4\PZX54(P^)7CC)7}$''EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' MALICIOUS REJECTED
-part() { echo "app.kubernetes.io/name=packstation-worker,app.kubernetes.io/instance=packstation-worker,app.kubernetes.io/component=$1"; }
 web=$(k get service packstation -o jsonpath='{.spec.clusterIP}'); port=$(k get service packstation-internal -o jsonpath='{.spec.clusterIP}')
 check "a pod without a policy reaches it by address (control)" opens n2 packstation-worker a=b "$port" 9443
 refused "a pod like ClamAV does not, by address" opens n3 packstation-worker "$(part clamav)" "$port" 9443

@@ -1,3 +1,4 @@
+{{- if .Values.clamav.enabled }}
 {{- $name := include "worker.name" . }}
 {{- $parallel := include "worker.parallel" . | int }}
 {{- $disk := printf "%dGi" (mul 6 $parallel) }}
@@ -173,3 +174,4 @@ spec:
         {{- end }}
         - name: signatures
           persistentVolumeClaim: {claimName: {{ $name }}-signatures}
+{{- end }}

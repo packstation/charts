@@ -1,0 +1,51 @@
+{{- range .Values.scanners }}
+{{- $name := include "worker.name" $ }}
+{{- $disk := .disk | default "6Gi" }}
+# Your own scanner. It reads files from people you may not trust, so it reaches nothing, and only the worker reaches it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-scanner
+  labels: {{- include "worker.labels" (list $ "scanner") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "worker.selector" (list $ "scanner") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "worker.labels" (list $ "scanner") | nindent 8 }}
+    spec:
+      {{- include "worker.pod" $ | nindent 6 }}
+      enableServiceLinks: false
+      dnsPolicy: None
+      dnsConfig: {nameservers: [127.0.0.1]}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: scanner
+          image: "{{ .image.repository }}{{ with .image.tag }}:{{ . }}{{ end }}{{ with .image.digest }}@{{ . }}{{ end }}"
+          imagePullPolicy: {{ .image.pullPolicy | default "IfNotPresent" }}
+          {{- with .env }}
+          env: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {tcpSocket: {port: 8000}, periodSeconds: 5}
+          securityContext: {{- include "worker.securityContext" $ | nindent 12 }}
+          resources:
+            {{- if .resources }}
+            {{- toYaml .resources | nindent 12 }}
+            {{- else }}
+            requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: {{ $disk }}}
+            limits: {memory: 2Gi}
+            {{- end }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp} # for files while they are scanned
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: {{ $disk }}}
+{{- end }}

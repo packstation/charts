@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# For central.sh and worker.sh: the functions, a new cluster with kind, and an installation as in the README. The cluster is
+# For the tests in this directory: the functions, a new cluster with kind, and an installation as in the README. The cluster is
 # deleted at the end. Needs kind, kubectl, helm, openssl, python3 and curl.
 #
 #   test/central.sh                                        with the published image of the chart
@@ -56,6 +56,32 @@ sets_up() { secret=$(ada POST setup -d "{\"setup_code\": \"$setup\"}" | field se
   ada POST setup/finish -d "{\"setup_code\": \"$setup\", \"password\": \"a password for the test\", \"code\": \"$(otp "$secret")\"}"; }
 signs_in() { sleep $((31 - $(date +%s) % 30)) # each code works once
   ada POST session -d "{\"username\": \"ada\", \"password\": \"a password for the test\", \"code\": \"$(otp "$secret")\"}"; }
+
+# For the tests with a worker
+w() { kubectl -n packstation-worker "$@"; }
+joins() { # name of the worker, its scanner: registers it as the page for workers does, and saves its join token
+  local token; token=pkj_$( { volume packstation-keys 'cat /v/ca.pem' | openssl x509 -outform DER | openssl dgst -sha256 -binary; openssl rand 32; } | base64 -w0 | tr '+/' '-_' | tr -d =)
+  k exec -i deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation <<SQL || return
+INSERT INTO components (id, kind, name, scanners, created_at) VALUES ('cmp_$1', 'worker', '$1', '{$2}', now());
+INSERT INTO join_tokens (hash, component_id, created_at, expires_at) VALUES (sha256('$token'), 'cmp_$1', now(), now() + interval '1 hour');
+SQL
+  w create secret generic packstation-join-token --from-literal=join-token="$token" >/dev/null; }
+works() { for _ in $(seq 120); do w logs deployment/packstation-worker --since-time "$1" 2>/dev/null | grep -q 'the scanner works' && return; sleep 2; done; w get pods; w logs -l app.kubernetes.io/instance=packstation-worker --prefix --tail 5; return 1; }
+now() { date -u +%FT%TZ; }
+token=pks_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
+service_account() { k exec deployment/postgres -- psql -q -v ON_ERROR_STOP=1 -U postgres packstation -c "
+INSERT INTO users (id, issuer, subject, name) VALUES ('usr_test', 'service', 'test', 'test'), ('usr_owner', 'local', 'owner', 'owner');
+INSERT INTO service_accounts (user_id, responsible_groups, responsible_users) VALUES ('usr_test', '{}', '{usr_owner}');
+INSERT INTO grants (id, role, user_id) VALUES ('grt_test', 'submitter', 'usr_test');
+INSERT INTO service_tokens (id, user_id, name, hash, destination, networks, created_at, expires_at) VALUES ('tok_test', 'usr_test', 'test', sha256('$token'), 'central', '{}', now(), now() + interval '1 hour')"; }
+api() { curl -sS --fail-with-body --cacert "$t/tls.crt" -H "Authorization: Bearer $token" -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"; }
+scanned() { # name, content, result, state
+  local id all; id=$(api POST "" -H 'Content-Type: application/json' -d "{\"filename\": \"$1\"}" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
+  [ -n "$id" ] && printf %s "$2" | api PUT "/$id/content" -H 'Content-Type: application/octet-stream' --data-binary @- || return
+  for _ in $(seq 60); do all=$(api GET "/$id/inspections"); grep -q '"verdict"' <<<"$all" && break; sleep 2; done
+  grep -q "\"verdict\": *\"$3\"" <<<"$all" || { echo "$all"; api GET "/$id"; return 1; }
+  for _ in $(seq 15); do [ "$(api GET "/$id" | field state)" != "$4" ] || return 0; sleep 2; done; echo "$all"; api GET "/$id"; return 1; }
+part() { echo "app.kubernetes.io/name=packstation-worker,app.kubernetes.io/instance=packstation-worker,app.kubernetes.io/component=$1"; }
 
 end() { kill "$forward" 2>/dev/null
   echo; [ $failed = 0 ] && echo "all passed (${SECONDS}s)" || { echo "something failed (${SECONDS}s)"; k get pods,events | tail -30; }

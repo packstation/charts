@@ -1,4 +1,4 @@
-{{- range $volume := list "worker" "signatures" }}
+{{- range $volume := ternary (list "worker" "signatures") (list "worker") .Values.clamav.enabled }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $name := include "worker.name" . }}
-# The worker reaches only its gate and ClamAV.
+# The worker reaches only its gate and the scanner.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -19,11 +19,11 @@ spec:
         {{- end }}
   {{- end }}
   egress:
-    - ports: [{port: 9443}]
-      to: [{podSelector: {matchLabels: {{ include "worker.selector" (list . "gate") | fromYaml | toJson }}}}]
-    - ports: [{port: 3310}]
-      to: [{podSelector: {matchLabels: {{ include "worker.selector" (list . "clamav") | fromYaml | toJson }}}}]
-{{- range $component, $port := dict "gate" 9443 "clamav" 3310 }}
+    {{- range $component, $port := include "worker.ports" . | fromYaml }}
+    - ports: [{port: {{ $port }}}]
+      to: [{podSelector: {matchLabels: {{ include "worker.selector" (list $ $component) | fromYaml | toJson }}}}]
+    {{- end }}
+{{- range $component, $port := include "worker.ports" . | fromYaml }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -43,6 +43,7 @@ spec:
     - ports: [{port: {{ include "worker.port" $ }}}]
   {{- end }}
 {{- end }}
+{{- if .Values.clamav.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -58,4 +59,5 @@ spec:
     {{- with .Values.networkPolicy.signatures }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+{{- end }}
 {{- end }}

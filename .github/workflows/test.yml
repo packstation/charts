@@ -22,7 +22,7 @@ jobs:
   kind:
     strategy:
       fail-fast: false
-      matrix: {test: [central, worker]}
+      matrix: {test: [central, worker, scanner]}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: packstation/packstation
-          ref: 83c7e35ae12f5a988c8003323e9f5e849a34a508 # main on 2026-12-30
+          ref: fe5c09db4f5b28ff3afbfeed52c5bc796888397b # main on 2026-12-30
           path: packstation
           persist-credentials: false
       - name: Install kind
@@ -45,7 +45,12 @@ jobs:
       - run: helm lint --strict charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token
       - if: ${{ !inputs.published }}
         run: docker build --provenance=false -t localhost/packstation:trial -f packstation/Containerfile packstation
+      - if: matrix.test == 'scanner'
+        run: docker build --provenance=false -t localhost/scanner:trial -f Containerfile "https://github.com/packstation/scanner-base.git#$SCANNER_BASE:go"
+        env:
+          SCANNER_BASE: 1c2a00e404b34d5c4c4a9fa5a13dc30065202f64 # main on 2026-12-30
       - run: test/${{ matrix.test }}.sh
         env:
+          SCANNER: localhost/scanner:trial
           IMAGE: ${{ !inputs.published && 'localhost/packstation:trial' || '' }}
           ENGINE: docker
