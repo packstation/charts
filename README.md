@@ -304,6 +304,18 @@ service:
 
 With another controller, check three things: the largest upload, the longest time of a request, and that it passes uploads on without storing them first.
 
+### HSTS
+
+With HSTS, browsers only use HTTPS for your host name. Start with a day, and read [HSTS](https://packstation.github.io/packstation/configuration#hsts) before you increase it:
+
+```yaml
+config:
+  tls:
+    hstsMaxAge: 24h
+```
+
+If your Ingress controller already sends the header `Strict-Transport-Security`, leave it out.
+
 ### CA of your company
 
 If your identity provider, S3 server or database has a certificate from an internal CA, name the Secret or ConfigMap with the CA:

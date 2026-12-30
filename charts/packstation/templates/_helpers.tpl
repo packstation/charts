@@ -36,7 +36,8 @@ capabilities: {drop: [ALL]}
 {{- define "packstation.validate" -}}
 {{- $set := dict
   "listen" "The chart sets it."
-  "tls" "Use tls.secret."
+  "tls.certFile" "Use tls.secret."
+  "tls.keyFile" "Use tls.secret."
   "internal" "The chart sets it. Use internal.namespaces or internal.networks to open the port."
   "keysDir" "The chart sets it. Use storage.keys."
   "metrics" "Use metrics.enabled."
