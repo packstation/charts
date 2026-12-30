@@ -151,7 +151,7 @@ All other values are about Kubernetes. [values.yaml](charts/packstation/values.y
 kubectl rollout restart deployment/packstation
 ```
 
-A change of `config` restarts it automatically. A renewed certificate needs no restart. Every restart stops uploads and downloads that are running.
+A change of `config` restarts it automatically. A renewed certificate and a new password for LDAP need no restart. Every restart stops uploads and downloads that are running.
 
 ## Use it in production
 
@@ -194,13 +194,42 @@ If you increase `config.worker.parallel`, also increase [memory and disk space](
 
 ### Other ports
 
-Packstation can only connect to the ports 5432 and 443. If your database, identity provider or S3 server uses another port, add it to `networkPolicy.egress`. For a server in the same cluster, use the port of its pod, not the one of its Service. The list replaces the default one:
+Packstation can only connect to the ports 5432 and 443. If your database, identity provider, LDAP server or S3 server uses another port, add it to `networkPolicy.egress`. For a server in the same cluster, use the port of its pod, not the one of its Service. The list replaces the default one:
 
 ```yaml
 networkPolicy:
   egress:
     - ports: [{port: 5432}, {port: 443}, {port: 9000}]
 ```
+
+### LDAP
+
+Save the password of the [search account](https://packstation.github.io/packstation/sign-in#ldap) in a Secret:
+
+```bash
+kubectl create secret generic packstation-ldap --from-file=password
+```
+
+Then set the directory, and open the port of its servers. The chart sets `searchPasswordFile`:
+
+```yaml
+config:
+  auth:
+    ldap:
+      type: activeDirectory
+      addresses: [ldaps://dc1.example.org, ldaps://dc2.example.org]
+      searchAccount: packstation@example.org
+      baseDn: dc=example,dc=org
+
+secrets:
+  ldapSearch: packstation-ldap
+
+networkPolicy:
+  egress:
+    - ports: [{port: 5432}, {port: 443}, {port: 636}] # 389 for ldap://
+```
+
+If the servers have a certificate from a private CA, also set [`trustedCAs`](#ca-of-your-company). You can change the password in the Secret at any time. Packstation uses it after about two minutes.
 
 ### Load balancer
 

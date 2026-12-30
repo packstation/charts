@@ -25,6 +25,11 @@
           "pattern": "^$|^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$",
           "maxLength": 253
         },
+        "ldapSearch": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$",
+          "maxLength": 253
+        },
         "additionalProviders": {
           "type": "object",
           "additionalProperties": {

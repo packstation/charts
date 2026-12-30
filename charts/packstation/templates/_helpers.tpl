@@ -45,6 +45,7 @@ capabilities: {drop: [ALL]}
   "database.migrationUrl" "Use secrets.database."
   "auth.oidc.clientSecret" "Use secrets.oidcClient."
   "auth.oidc.clientSecretFile" "Use secrets.oidcClient."
+  "auth.ldap.searchPasswordFile" "Use secrets.ldapSearch."
   "auth.local.keyFile" "The chart sets it. Use secrets.localKey for a key of your own."
   "storage.quarantine.path" "The chart sets it. Use storage.quarantine."
   "storage.release.path" "The chart sets it. Use storage.release."
@@ -70,6 +71,9 @@ capabilities: {drop: [ALL]}
 {{- range $id, $_ := .Values.secrets.additionalProviders -}}
 {{- if not (has $id $ids) }}{{ fail (printf "secrets.additionalProviders: there is no provider %q in config.auth.additionalProviders." $id) }}{{ end -}}
 {{- end -}}
+{{- $ldap := include "packstation.config" (list . "auth" "ldap") -}}
+{{- if and $ldap (not .Values.secrets.ldapSearch) }}{{ fail "secrets.ldapSearch is missing: config.auth.ldap needs a Secret with the key password." }}{{ end -}}
+{{- if and .Values.secrets.ldapSearch (not $ldap) }}{{ fail "secrets.ldapSearch is set, but config.auth.ldap is not." }}{{ end -}}
 {{- if not .Values.secrets.database }}{{ fail "secrets.database is missing: the name of a Secret with the keys url and migration-url." }}{{ end -}}
 {{- range $store := list "quarantine" "release" -}}
 {{- $secret := get $.Values.secrets (printf "%sS3" $store) -}}
@@ -94,7 +98,7 @@ capabilities: {drop: [ALL]}
 {{- if and (or .Values.ingress.enabled .Values.tls.issuerRef) (not (include "packstation.config" (list . "ui" "publicUrl"))) }}{{ fail "config.ui.publicUrl is missing: the host of the Ingress and of the certificate comes from it." }}{{ end -}}
 {{- end }}
 
-{{- /* packstation.yaml, with the files for the secrets of additional providers */ -}}
+{{- /* packstation.yaml, with the files for the secrets that have no variable */ -}}
 {{- define "packstation.yaml" -}}
 {{- $config := deepCopy .Values.config -}}
 {{- if .Values.secrets.additionalProviders -}}
@@ -102,6 +106,7 @@ capabilities: {drop: [ALL]}
 {{- if hasKey $.Values.secrets.additionalProviders .id }}{{ $_ := set . "clientSecretFile" (printf "/run/secrets/additional-providers/%s/client-secret" .id) }}{{ end -}}
 {{- end -}}
 {{- end -}}
+{{- if and .Values.secrets.ldapSearch (include "packstation.config" (list . "auth" "ldap")) }}{{ $_ := set $config.auth.ldap "searchPasswordFile" "/run/secrets/ldap/password" }}{{ end -}}
 {{- toYaml $config -}}
 {{- end }}
 
@@ -176,6 +181,9 @@ capabilities: {drop: [ALL]}
 {{- if .Values.secrets.oidcClient }}
 - {name: oidc, mountPath: /run/secrets/oidc, readOnly: true}
 {{- end }}
+{{- if .Values.secrets.ldapSearch }}
+- {name: ldap, mountPath: /run/secrets/ldap, readOnly: true} # without subPath, so that a new password arrives
+{{- end }}
 {{- if .Values.secrets.proxy }}
 - {name: proxy, mountPath: /run/secrets/proxy, readOnly: true}
 {{- end }}
@@ -241,6 +249,10 @@ affinity: {{- toYaml . | nindent 8 }}
 {{- with .Values.secrets.oidcClient }}
 - name: oidc
   secret: {secretName: {{ . }}, items: [{key: client-secret, path: client-secret}]}
+{{- end }}
+{{- with .Values.secrets.ldapSearch }}
+- name: ldap
+  secret: {secretName: {{ . }}, items: [{key: password, path: password}]}
 {{- end }}
 {{- with .Values.secrets.proxy }}
 - name: proxy
