@@ -178,7 +178,7 @@ secrets:
 
 ### Database
 
-Use a PostgreSQL with backups. Create the two users as in [Getting started](https://packstation.github.io/packstation/getting-started#start-packstation), and use `sslmode=verify-full` in both URLs.
+Use a PostgreSQL with backups. Create the database and its two users as in [Database](https://packstation.github.io/packstation/configuration#database), and use `sslmode=verify-full` in both URLs.
 
 ### Memory for ClamAV
 
