@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: packstation/packstation
-          ref: 0afd7fb952f0a27661efec765a16b39dfee117be # main on 2026-12-29
+          ref: 83c7e35ae12f5a988c8003323e9f5e849a34a508 # main on 2026-12-30
           path: packstation
           persist-credentials: false
       - name: Install kind

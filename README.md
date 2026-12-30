@@ -77,7 +77,7 @@ You can now upload files. They wait for a scan until you add a worker.
 
 ## Add a worker
 
-A worker scans the files. It has a namespace of its own, because it processes files from people you may not trust. Its node needs 5 GB of free memory and 16 GB of free disk space.
+A worker scans the files. It has a namespace of its own, because it processes files from people you may not trust. Its node needs 6 GB of free memory and 10 GB of free disk space.
 
 1. **Register the worker** at **Administration > Workers** with the scanner `clamav`, and copy the join token.
 
@@ -178,6 +178,19 @@ secrets:
 ### Database
 
 Use a PostgreSQL with backups. Create the two users as in [Getting started](https://packstation.github.io/packstation/getting-started#start-packstation), and use `sslmode=verify-full` in both URLs.
+
+### Memory for ClamAV
+
+ClamAV requests 3 GB of memory and can use up to 6 GB. For production, request all 6 GB, because on a full node a large file can otherwise stop ClamAV. In the values of the worker:
+
+```yaml
+clamav:
+  resources: # replaces all defaults, so set all four
+    requests: {cpu: 500m, memory: 6Gi, ephemeral-storage: 6Gi}
+    limits: {memory: 6Gi}
+```
+
+If you increase `config.worker.parallel`, also increase [memory and disk space](https://packstation.github.io/packstation/workers#files-at-the-same-time) here.
 
 ### Other ports
 
