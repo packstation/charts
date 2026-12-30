@@ -19,6 +19,10 @@ check "a pod with the label of Packstation does" opens d2 packstation app.kubern
 check "a pod without a policy reaches port 9153 of the name server (control)" opens e1 packstation a=b kube-dns.kube-system 9153
 refused "Packstation does not" opens e2 packstation app.kubernetes.io/name=packstation,app.kubernetes.io/instance=packstation-command kube-dns.kube-system 9153
 
+say "a new pod of the database"
+k delete pod -l app=postgres --wait >/dev/null; check "it starts" k rollout status deployment/postgres --timeout 180s
+[ "$(db -c "SELECT count(*) FROM local_users")" = 1 ] && ok "the first admin is still there" || bad "the first admin is still there"
+
 say "restart and rights of the volumes"
 k delete pod -l app.kubernetes.io/instance=packstation --wait >/dev/null; check "ready after a restart" ready
 # Kubernetes sets the rights of such a volume only while no other pod has it.

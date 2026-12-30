@@ -46,9 +46,8 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: postgres
-          image: docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          image: docker.io/library/postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
           env:
-            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
             - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: packstation-database, key: owner-password}}}
             - {name: OWNER_PASSWORD, valueFrom: {secretKeyRef: {name: packstation-database, key: owner-password}}}
             - {name: PASSWORD, valueFrom: {secretKeyRef: {name: packstation-database, key: password}}}
@@ -58,7 +57,7 @@ spec:
           securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
           volumeMounts:
-            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: data, mountPath: /var/lib/postgresql}
             - {name: setup, mountPath: /docker-entrypoint-initdb.d}
             - {name: run, mountPath: /var/run/postgresql}
             - {name: tmp, mountPath: /tmp}
