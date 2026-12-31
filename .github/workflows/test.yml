@@ -6,10 +6,6 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
-    inputs:
-      published: # test with the image that the charts name, and not with one from the source
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -48,11 +44,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: ${{ !inputs.published || matrix.test == 'ldap' }} # the LDAP server is built from its files
+      - if: matrix.test == 'worker' || matrix.test == 'ldap' # for the names of the ClamAV images, and the files of the LDAP server
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: packstation/packstation
-          ref: v0.1.0
+          ref: v0.1.1
           path: packstation
           persist-credentials: false
       - name: Install kind
@@ -62,9 +58,7 @@ jobs:
           sudo install kind /usr/local/bin/kind
       - run: helm lint --strict charts/packstation -f examples/trial.yaml
       - run: helm lint --strict charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token
-      - if: ${{ !inputs.published }}
-        run: docker build --provenance=false -t localhost/packstation:trial -f packstation/Containerfile packstation
-      - if: ${{ !inputs.published && matrix.test == 'worker' }}
+      - if: matrix.test == 'worker'
         run: |
           images=$(helm template test charts/packstation-worker --set config.worker.url=https://packstation.internal:9443 --set secrets.joinToken=token)
           for name in clamav scanner-clamav; do
@@ -81,5 +75,4 @@ jobs:
         env:
           SCANNER: localhost/scanner:trial
           LDAP_IMAGE: localhost/packstation-test-ldap:trial
-          IMAGE: ${{ !inputs.published && 'localhost/packstation:trial' || '' }}
           ENGINE: docker

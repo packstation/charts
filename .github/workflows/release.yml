@@ -22,8 +22,6 @@ jobs:
   test:
     if: github.ref == 'refs/heads/main'
     uses: $/.github/workflows/test.yml
-    with:
-      published: true
 
   # Runs npm: the commit analyzer, from .github/release/package-lock.json. It holds no write permission, and runs no action after
   # npm. The jobs after it run no npm, and check the version.
