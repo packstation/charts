@@ -421,6 +421,8 @@ The last line starts Packstation again. The command can start before a running P
 
 `helm upgrade` updates the tables before Packstation starts. Update Central Packstation first, then the workers.
 
+Each chart has its own version. It installs the version of Packstation in its `appVersion`: `helm show chart charts/packstation` shows it before the installation, and `helm list` after it.
+
 `helm uninstall` keeps the volumes, and an installation with the same name uses them again. If you delete the namespace, the volumes are deleted too. To delete only the files, the CA and the key for good:
 
 ```bash

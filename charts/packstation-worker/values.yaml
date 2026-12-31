@@ -41,7 +41,7 @@ networkPolicy:
 
 image:
   repository: ghcr.io/packstation/packstation
-  tag: "" # Empty: the version of the chart. Update Central Packstation first, and then the workers.
+  tag: "" # Empty: the version of Packstation that belongs to the chart. Update Central Packstation first, and then the workers.
   digest: "" # sha256:..., used instead of the tag
   pullPolicy: IfNotPresent
 imagePullSecrets: []
