@@ -11,16 +11,13 @@ Helm charts for [Packstation](https://github.com/packstation/packstation), a sec
 | [packstation-worker](charts/packstation-worker) | A worker with ClamAV, once for each worker |
 
 > [!NOTE]
-> There is no release of Packstation yet. The charts are for a trial, and their values can still change.
+> Before version 1.0.0 of a chart, its values can still change between versions.
 
 ## Try Packstation
 
 You need a cluster with Kubernetes 1.25 or newer and a default storage class, `kubectl`, Helm 3.10 or newer, and `openssl`. Run the commands in a copy of this repository.
 
 NetworkPolicies protect Packstation and its database. They only work if the network plugin of your cluster supports them, and they never limit the traffic between a pod and its own node.
-
-> [!NOTE]
-> The image of Packstation is not published yet. Until then, [build it yourself](#build-the-image) first.
 
 1. **Create the namespace and the passwords:**
 
@@ -111,18 +108,6 @@ The token works once and for one hour. The worker then has a certificate on its 
 **ClamAV has no connection to other networks.** Only the pod `signatures` does, to download new signatures from port 443. To limit the addresses it can reach, set `networkPolicy.signatures`. For a mirror or a proxy, see [Network without internet](#network-without-internet). If the signatures are older than yesterday, ClamAV waits up to 3 minutes for new ones before it starts.
 
 **After `helm uninstall`,** register the worker again: its certificate is deleted.
-
-### Build the image
-
-Only needed until the image of Packstation is published. Run this in a copy of the main repository, here for a cluster with kind:
-
-```bash
-podman build -t localhost/packstation:trial .
-podman save localhost/packstation:trial -o packstation.tar
-kind load image-archive packstation.tar
-```
-
-Then add `--set image.repository=localhost/packstation --set image.tag=trial` to `helm install`, also for the worker.
 
 ## Settings
 
