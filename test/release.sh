@@ -11,8 +11,7 @@ fail() { echo "FAIL: $*" >&2; cat "$t/log" >&2; exit 1; }
 (cd .github/release && npm ci --ignore-scripts --no-audit --no-fund --silent)
 
 g() { git -C "$t/repo" -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false "$@"; }
-new() { rm -rf "$t/repo"; git init -q -b main "$t/repo"; mkdir "$t/repo/charts"; cp -r charts/* "$t/repo/charts"; cp -r scripts "$t/repo"; g add .; g commit -q -m "chore: start"
-  grep -rl 'localhost/' "$t/repo/charts" | xargs -r sed -i 's#localhost/#ghcr.io/packstation/#g'; g commit -q -a --allow-empty -m "build: use published images"; } # publish.sh refuses the others
+new() { rm -rf "$t/repo"; git init -q -b main "$t/repo"; mkdir "$t/repo/charts"; cp -r charts/* "$t/repo/charts"; cp -r scripts "$t/repo"; g add .; g commit -q -m "chore: start"; }
 commit() { # MESSAGE FOLDER...: changes a file in each folder
   local message=$1; shift
   for folder; do echo "# $message" >>"$t/repo/$folder/values.yaml"; done

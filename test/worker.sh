@@ -3,11 +3,6 @@
 . "$(dirname "$0")/lib.sh"
 
 say "a worker"
-# Until it has a release, scanner-clamav is a local image.
-scanner_clamav=$(helm template test charts/packstation-worker --set config.worker.url=https://localhost:9443 --set secrets.joinToken=token | sed -n 's#^ *image: "\(.*/scanner-clamav[:@].*\)"$#\1#p' | sort -u)
-if [ -n "$IMAGE" ] && $ENGINE image inspect "$scanner_clamav" >/dev/null 2>&1; then
-  $ENGINE save "$scanner_clamav" -o "$t/scanner-clamav.tar" && kind load image-archive "$t/scanner-clamav.tar" --name $C || exit
-fi
 used() { k exec deployment/postgres -- psql -qtA -U postgres packstation -c "SELECT count(*) FROM components WHERE id = 'cmp_first' AND used_at > '$1'" | grep -qx 1; }
 uses() { for _ in $(seq 75); do used "$1" && return; sleep 2; done; w logs deployment/packstation-worker --tail 5; return 1; }
 begin=$(now); check "register a worker" joins first clamav
