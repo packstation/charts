@@ -1,8 +1,15 @@
 name: Release
 
-# Started by hand on main, after the image of the appVersion is published. It releases the version in both Chart.yaml files.
+# Started by hand on main, after the image of the appVersion is published. Each chart has its own version: the commits that changed
+# its folder since its last release decide it. A chart without a feature or a fix is not released.
 on:
   workflow_dispatch:
+    inputs:
+      stable:
+        description: Release 1.0.0 of this chart, the first stable version
+        type: choice
+        options: [none, packstation, packstation-worker]
+        default: none
 
 permissions:
   contents: read
@@ -14,53 +21,66 @@ concurrency:
 jobs:
   test:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/test.yml
+    uses: $/.github/workflows/test.yml
     with:
       published: true
 
-  # If this job or the next one fails, run it again.
-  charts:
+  # Runs npm: the commit analyzer, from .github/release/package-lock.json. It holds no write permission, and runs no action after
+  # npm. The jobs after it run no npm, and check the version.
+  version:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read # check out the commit
-      packages: write # push the charts to ghcr.io
-      id-token: write # sign the attestations
-      attestations: write # store the attestations
     outputs:
-      version: ${{ steps.push.outputs.version }}
+      packstation: ${{ steps.packstation.outputs.version }}
+      worker: ${{ steps.worker.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: push
-        run: scripts/publish.sh oci://ghcr.io/packstation/charts
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/packstation/charts/packstation
-          subject-digest: ${{ steps.push.outputs.packstation }}
-          push-to-registry: true
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/packstation/charts/packstation-worker
-          subject-digest: ${{ steps.push.outputs.packstation-worker }}
-          push-to-registry: true
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: .github/release
+      - id: packstation
+        env:
+          TAG_PREFIX: packstation-
+          FOLDER: charts/packstation
+          STABLE: ${{ inputs.stable == 'packstation' }}
+        run: node .github/release/next.mjs
+      - id: worker
+        env:
+          TAG_PREFIX: packstation-worker-
+          FOLDER: charts/packstation-worker
+          STABLE: ${{ inputs.stable == 'packstation-worker' }}
+        run: node .github/release/next.mjs
 
-  tag:
-    needs: charts
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  # The two charts do not wait for each other. If one fails, a new run releases only that one.
+  packstation:
+    needs: version
+    if: needs.version.outputs.packstation != ''
+    permissions: # for the jobs in release-chart.yml, each of which takes less
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-chart.yml
+    with:
+      chart: packstation
+      version: ${{ needs.version.outputs.packstation }}
+
+  packstation-worker:
+    needs: version
+    if: needs.version.outputs.worker != ''
     permissions:
-      contents: write # tag and release
-    env:
-      VERSION: ${{ needs.charts.outputs.version }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes --latest
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-chart.yml
+    with:
+      chart: packstation-worker
+      version: ${{ needs.version.outputs.worker }}

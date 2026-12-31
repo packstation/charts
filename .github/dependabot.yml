@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /.github/release
+    commit-message: {prefix: chore, include: scope}
+    cooldown:
+      default-days: 7 # let a bad release get yanked before we take it
+    schedule:
+      interval: monthly
+    groups:
+      release:
+        patterns: ["*"]
+    ignore:
+      # Needs Node.js 26, and no longer finds every breaking change that the current version finds.
+      - dependency-name: "@semantic-release/commit-analyzer"
+        update-types: ["version-update:semver-major"]
