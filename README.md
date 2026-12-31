@@ -104,7 +104,7 @@ A worker scans the files. It has a namespace of its own, because it processes fi
 
 The token works once and for one hour. The worker then has a certificate on its volume.
 
-**For more workers,** repeat the steps with another name for the worker, the Secret and the Helm release. To let one worker scan more files at the same time, set `config.worker.parallel`. The chart gives ClamAV the [memory and disk space](https://packstation.github.io/packstation/workers#files-at-the-same-time) for it.
+**For more workers,** repeat the steps with another name for the worker, the Secret and the Helm release. To let one worker scan more files at the same time, set `config.worker.parallel`. The chart gives ClamAV the [memory and disk space](https://packstation.github.io/packstation/clamav#files-at-the-same-time) for it.
 
 **Without `examples/trial.yaml`,** first add the namespace of the worker to `internal.namespaces` of Central Packstation, or the worker can't connect. For a worker in another cluster, use `internal.networks` and `internal.service`. This is not tested yet.
 
@@ -168,7 +168,7 @@ kubectl create secret generic packstation-quarantine-s3 --from-file=access-key -
 
 Delete the files afterwards. You can also use a tool such as External Secrets, if it creates Secrets with the same keys.
 
-For [additional identity providers](https://packstation.github.io/packstation/sign-in#several-identity-providers), set the Secret for each `id`. The chart sets `clientSecretFile`:
+For [additional identity providers](https://packstation.github.io/packstation/several-providers), set the Secret for each `id`. The chart sets `clientSecretFile`:
 
 ```yaml
 secrets:
@@ -191,7 +191,7 @@ clamav:
     limits: {memory: 6Gi}
 ```
 
-If you increase `config.worker.parallel`, also increase [memory and disk space](https://packstation.github.io/packstation/workers#files-at-the-same-time) here.
+If you increase `config.worker.parallel`, also increase [memory and disk space](https://packstation.github.io/packstation/clamav#files-at-the-same-time) here.
 
 ### Your own scanner
 
@@ -220,7 +220,7 @@ networkPolicy:
 
 ### LDAP
 
-Save the password of the [search account](https://packstation.github.io/packstation/sign-in#ldap) in a Secret:
+Save the password of the [search account](https://packstation.github.io/packstation/ldap) in a Secret:
 
 ```bash
 kubectl create secret generic packstation-ldap --from-file=password
@@ -306,7 +306,7 @@ With another controller, check three things: the largest upload, the longest tim
 
 ### HSTS
 
-With HSTS, browsers only use HTTPS for your host name. Start with a day, and read [HSTS](https://packstation.github.io/packstation/configuration#hsts) before you increase it:
+With HSTS, browsers only use HTTPS for your host name. Start with a day, and read [HSTS](https://packstation.github.io/packstation/reverse-proxy#hsts) before you increase it:
 
 ```yaml
 config:
@@ -391,7 +391,7 @@ Back up the database first, then both stores and the volume `packstation-keys`. 
 | The pod moved, or you ran `helm upgrade` | Nothing |
 | The cluster was rebuilt, or a file in `packstation-keys` was deleted | Restore the backup |
 | The CA was stolen, or there is no backup of it | Run `ca replace`, see below. Then every worker has to join again. |
-| There is no backup of `local.key` | Every local user needs a new setup code, see [If the key is lost](https://packstation.github.io/packstation/sign-in#if-the-key-is-lost) |
+| There is no backup of `local.key` | Every local user needs a new setup code, see [If the key is lost](https://packstation.github.io/packstation/local-users#if-the-key-is-lost) |
 
 **After you restore volumes,** other users can often read the files, and Packstation refuses them. Its log then contains the path and `other users can read`. Repair the volumes while Packstation is stopped:
 
