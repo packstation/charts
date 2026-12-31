@@ -33,7 +33,7 @@ NetworkPolicies protect Packstation and its database. They only work if the netw
       --from-literal=url="postgres://packstation:$runtime@postgres/packstation?sslmode=disable"
     ```
 
-2. **Create a certificate** for `localhost`. Your browser will warn you about it:
+2. **Create a self-signed certificate** for `localhost`, because Packstation needs HTTPS. Browsers don't trust self-signed certificates, so you will see a warning in step 6. For this trial, you can accept it:
 
     ```bash
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
