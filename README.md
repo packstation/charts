@@ -20,7 +20,7 @@ You need a cluster with Kubernetes 1.25 or newer and a default storage class, `k
 NetworkPolicies protect Packstation and its database. They only work if the network plugin of your cluster supports them, and they never limit the traffic between a pod and its own node.
 
 > [!NOTE]
-> No image is published yet. Until then, [build it yourself](#build-the-image) first.
+> The image of Packstation is not published yet. Until then, [build it yourself](#build-the-image) first.
 
 1. **Create the namespace and the passwords:**
 
@@ -112,18 +112,17 @@ The token works once and for one hour. The worker then has a certificate on its 
 
 **After `helm uninstall`,** register the worker again: its certificate is deleted.
 
-### Build the images
+### Build the image
 
-Only needed until the images are published. Run this in a copy of the main repository, here for a cluster with kind. The second image is [scanner-clamav](https://github.com/packstation/scanner-clamav), for the worker:
+Only needed until the image of Packstation is published. Run this in a copy of the main repository, here for a cluster with kind:
 
 ```bash
 podman build -t localhost/packstation:trial .
-scripts/scanner-clamav.sh
-podman save -m localhost/packstation:trial "$(scripts/image.sh scanner-clamav)" -o packstation.tar
+podman save localhost/packstation:trial -o packstation.tar
 kind load image-archive packstation.tar
 ```
 
-Then add `--set image.repository=localhost/packstation --set image.tag=trial` to `helm install`. The values of the worker already contain the name of the second image.
+Then add `--set image.repository=localhost/packstation --set image.tag=trial` to `helm install`, also for the worker.
 
 ## Settings
 
