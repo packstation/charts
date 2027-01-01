@@ -68,7 +68,7 @@ jobs:
       - if: matrix.test == 'scanner'
         run: docker build --provenance=false -t localhost/scanner:trial -f Containerfile "https://github.com/packstation/scanner-base.git#$SCANNER_BASE:go"
         env:
-          SCANNER_BASE: 1c2a00e404b34d5c4c4a9fa5a13dc30065202f64 # main on 2026-12-30
+          SCANNER_BASE: 3e6b04c252de8b7b6d899c804aae16af2b6bc75a # main on 2026-12-31
       - if: matrix.test == 'ldap'
         run: docker build --provenance=false -t localhost/packstation-test-ldap:trial -f packstation/scripts/ldap/Containerfile packstation/scripts/ldap
       - run: test/${{ matrix.test }}.sh ${{ matrix.directory }}

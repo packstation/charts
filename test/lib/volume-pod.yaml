@@ -1,0 +1,19 @@
+# For on_volume in cluster.sh, which replaces CLAIM. The pod waits for its command.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: volume
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: volume
+      image: docker.io/library/busybox:1.37
+      command: [sleep, "300"]
+      volumeMounts:
+        - name: volume
+          mountPath: /v
+  volumes:
+    - name: volume
+      persistentVolumeClaim:
+        claimName: CLAIM
