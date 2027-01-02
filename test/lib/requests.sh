@@ -43,6 +43,9 @@ submissions() { # method, path after /submissions, then more arguments for curl
     -X "$1" "https://localhost:18443/api/v1/submissions$2" "${@:3}"
 }
 
+# The EICAR test file, which every scanner finds. It is in two parts so that virus scanners leave this file alone.
+eicar='X5O!P%@AP[4\PZX54(P^)7CC)7}$''EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+
 # Uploads a file, and waits for the result of its scan.
 upload_gives() { # filename, content, verdict, state of the file
   local id

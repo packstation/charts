@@ -42,4 +42,4 @@ Every test with a cluster starts with [lib.sh](lib.sh). It loads the helpers, cr
 | [lib/requests.sh](lib/requests.sh) | Requests to the API, sign-in of the first admin, uploads |
 | [lib/worker.sh](lib/worker.sh) | The worker |
 
-What only one test needs is in that test.
+What only one test needs is in that test: first its functions, then the checks in the order of the report. Longer YAML and SQL is in a file of its own in [lib](lib).

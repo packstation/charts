@@ -16,7 +16,7 @@ bad() { # what
   any_failed=yes
 }
 
-# The command has to succeed. Its output is in $tmp/out afterwards.
+# The command has to succeed. Its output is in $tmp/out afterwards. For a check that all others need: check ... || finish
 check() { # what, command
   local what=$1
   shift
@@ -24,7 +24,8 @@ check() { # what, command
     ok "$what"
   else
     bad "$what"
-    tail -40 "$tmp/out"
+    tail -40 "$tmp/out" | awk 1 # with a line break at the end, for the next check
+    return 1
   fi
 }
 
@@ -37,7 +38,7 @@ refused() { # what, command
     ok "$what"
   else
     bad "$what"
-    tail -5 "$tmp/out"
+    tail -5 "$tmp/out" | awk 1
   fi
 }
 

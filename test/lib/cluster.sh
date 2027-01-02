@@ -63,3 +63,22 @@ on_volume() { # claim, command
   kubectl -n packstation delete pod volume --wait >/dev/null
   return $status
 }
+
+# Whether the Pod Security level "restricted" would allow the pods whose names start like this. For others, Kubernetes prints
+# a warning with the name and the reason.
+fits_restricted() { # namespace, start of the names
+  ask_for_restricted "$1" && ! grep "^Warning: $2" "$tmp/restricted"
+}
+
+breaks_restricted() { # namespace, start of the names
+  ask_for_restricted "$1" && grep "^Warning: $2" "$tmp/restricted"
+}
+
+ask_for_restricted() { # namespace. It changes nothing. The answer is in $tmp/restricted afterwards.
+  kubectl label --dry-run=server --overwrite namespace "$1" \
+    pod-security.kubernetes.io/enforce=restricted >"$tmp/restricted" 2>&1
+}
+
+address() { # namespace, service
+  kubectl -n "$1" get service "$2" -o jsonpath='{.spec.clusterIP}'
+}

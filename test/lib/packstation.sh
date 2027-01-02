@@ -73,6 +73,15 @@ start_packstation() { # time limit, see is_ready
   kubectl -n packstation scale deployment/packstation --replicas 1 && is_ready "$@"
 }
 
+packstation_pod() { # It prints the name of the pod that runs, or nothing.
+  kubectl -n packstation get pod -l "$packstation_pods" -o name
+}
+
+has_not_restarted() {
+  [ "$(kubectl -n packstation get pod -l "$packstation_pods" \
+    -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')" = 0 ]
+}
+
 # What is in it
 
 # Waits until the log contains the text. The end of the log is in $tmp/log afterwards.
