@@ -3,7 +3,7 @@ name: packstation
 description: Central Packstation, a secure file gateway
 type: application
 version: 0.0.0 # a placeholder: the commits that change this folder decide the version of a release
-appVersion: 0.1.1 # Packstation. Change it with a fix or a feat commit, any other type releases nothing.
+appVersion: 0.1.2 # Packstation. Change it with a fix or a feat commit, any other type releases nothing.
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/packstation/packstation
 sources: [https://github.com/packstation/charts]
