@@ -1,0 +1,37 @@
+# For worker.sh, which replaces CLAMAV with the image of the worker's scanner: a mirror of the signatures, and a proxy in front
+# of it. test/mirror.py is both of them.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mirror
+  labels: {app: mirror}
+spec:
+  initContainers:
+    - name: files
+      image: CLAMAV
+      command: [sh, -c, "cp /var/lib/clamav/*.cvd /mirror/"]
+      volumeMounts:
+        - {name: files, mountPath: /mirror}
+  containers:
+    - name: mirror
+      image: docker.io/library/python:3.14-alpine
+      command: [python, /test/mirror.py]
+      readinessProbe: {tcpSocket: {port: 3128}, periodSeconds: 1}
+      volumeMounts:
+        - {name: files, mountPath: /mirror}
+        - {name: test, mountPath: /test}
+        - {name: tls, mountPath: /tls}
+  volumes:
+    - {name: files, emptyDir: {}}
+    - {name: test, configMap: {name: mirror}}
+    - {name: tls, secret: {secretName: mirror}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mirror
+spec:
+  selector: {app: mirror}
+  ports:
+    - {name: proxy, port: 3128}
+    - {name: mirror, port: 8443}
