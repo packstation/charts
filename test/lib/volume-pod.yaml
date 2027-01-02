@@ -5,7 +5,9 @@ metadata:
   name: volume
 spec:
   restartPolicy: Never
-  terminationGracePeriodSeconds: 0
+  # Not 0: kubectl would return before the volume is unmounted. Kubernetes doesn't set the rights of a volume that is still
+  # mounted somewhere else, so Packstation could not write to it.
+  terminationGracePeriodSeconds: 1
   containers:
     - name: volume
       image: docker.io/library/busybox:1.37
