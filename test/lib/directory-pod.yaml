@@ -1,0 +1,31 @@
+# For ldap.sh, which replaces IMAGE, KIND and PASSWORD: an LDAP server with the users ada, rob and uma.
+apiVersion: v1
+kind: Service
+metadata:
+  name: directory
+spec:
+  selector: {app: directory}
+  ports:
+    - {port: 636}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: directory
+  labels: {app: directory}
+spec:
+  hostname: dc1
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: directory
+      image: IMAGE
+      imagePullPolicy: Never
+      # Keep the limit of 1024: slapd reserves memory for every file that it may open. Without the limit it was not ready after
+      # 300 s in kind.
+      command: [sh, -c, "ulimit -n 1024; exec sh /KIND.sh PASSWORD users"]
+      readinessProbe: {tcpSocket: {port: 636}, periodSeconds: 2}
+      resources: {limits: {memory: 1Gi}}
+      volumeMounts:
+        - {name: tls, mountPath: /tls, readOnly: true}
+  volumes:
+    - {name: tls, secret: {secretName: directory-tls}}
